@@ -15,6 +15,13 @@ dataset.json, cases_train.txt, cases_test.txt and a summary of what was kept.
 Only scans that contain the heart are used (at least MIN_HEART_ML of
 chambers and muscle together); a scan that only grazes the heart teaches
 little and would be scored on almost nothing.
+
+Training scans are cropped to the heart: the box around its chambers and
+muscle, widened by MARGIN_MM on every side and SUPERIOR_MM toward the head so
+the aortic arch stays in. Most of a whole-body scan is far from the heart;
+cropping cuts preprocessing and puts every training patch where the anatomy
+is. Test scans stay whole, so the benchmark measures the real task (find the
+heart in a full scan, then segment it).
 """
 import argparse
 import csv
@@ -30,6 +37,8 @@ LABELS = {'background': 0, 'heart_myocardium': 1, 'heart_atrium_left': 2,
 HEART = ('heart_myocardium', 'heart_atrium_left', 'heart_ventricle_left',
          'heart_atrium_right', 'heart_ventricle_right')
 MIN_HEART_ML = 50.0
+MARGIN_MM = 40.0
+SUPERIOR_MM = 80.0
 NAME = 'Dataset501_MedsysCardiac'
 
 
@@ -39,6 +48,25 @@ def read_meta(dataset_dir):
     return {r['image_id']: r for r in rows}
 
 
+def heart_box(heart, affine, zooms):
+    """Slices around the heart mask, MARGIN_MM wide and SUPERIOR_MM toward the head."""
+    import nibabel as nib
+    idx = np.argwhere(heart)
+    lo, hi = idx.min(0).astype(float), idx.max(0).astype(float) + 1
+    codes = nib.aff2axcodes(affine)
+    for ax in range(3):
+        before = after = MARGIN_MM / zooms[ax]
+        if codes[ax] == 'S':
+            after = SUPERIOR_MM / zooms[ax]
+        elif codes[ax] == 'I':
+            before = SUPERIOR_MM / zooms[ax]
+        lo[ax] -= before
+        hi[ax] += after
+    lo = np.maximum(np.floor(lo), 0).astype(int)
+    hi = np.minimum(np.ceil(hi), heart.shape).astype(int)
+    return tuple(slice(int(a), int(b)) for a, b in zip(lo, hi))
+
+
 def convert(args):
     """One case: its label map, or the reason it was left out."""
     import nibabel as nib
@@ -46,7 +74,7 @@ def convert(args):
     src = os.path.join(dataset_dir, case)
     ct = nib.load(os.path.join(src, 'ct.nii.gz'))
     labels = np.zeros(ct.shape[:3], np.uint8)
-    heart_vox = 0
+    heart = np.zeros(ct.shape[:3], bool)
     for name, lid in LABELS.items():
         if lid == 0:
             continue
@@ -56,17 +84,19 @@ def convert(args):
         m = np.asanyarray(nib.load(p).dataobj) > 0
         labels[m] = lid
         if name in HEART:
-            heart_vox += int(m.sum())
-    vox_ml = float(np.prod(ct.header.get_zooms()[:3])) / 1000.0
-    heart_ml = heart_vox * vox_ml
+            heart |= m
+    zooms = [float(z) for z in ct.header.get_zooms()[:3]]
+    heart_ml = int(heart.sum()) * float(np.prod(zooms)) / 1000.0
     if heart_ml < MIN_HEART_ML:
         return case, split, None, heart_ml
-    img_dir = os.path.join(out_dir, 'imagesTs' if split == 'test' else 'imagesTr')
-    nib.save(ct, os.path.join(img_dir, f'{case}_0000.nii.gz'))
-    if split != 'test':
+    if split == 'test':                      # whole scan: the benchmark finds the heart itself
+        nib.save(ct, os.path.join(out_dir, 'imagesTs', f'{case}_0000.nii.gz'))
+    else:
+        box = heart_box(heart, ct.affine, zooms)
         lab = nib.Nifti1Image(labels, ct.affine, ct.header)
         lab.set_data_dtype(np.uint8)
-        nib.save(lab, os.path.join(out_dir, 'labelsTr', f'{case}.nii.gz'))
+        nib.save(ct.slicer[box], os.path.join(out_dir, 'imagesTr', f'{case}_0000.nii.gz'))
+        nib.save(lab.slicer[box], os.path.join(out_dir, 'labelsTr', f'{case}.nii.gz'))
     return case, split, {n: int((labels == i).sum()) for n, i in LABELS.items() if i}, heart_ml
 
 
@@ -102,7 +132,8 @@ def main():
         with open(os.path.join(out, name), 'w', encoding='utf-8') as fh:
             fh.write('\n'.join(cases) + '\n')
     summary = {'train_and_val': len(train), 'test_locked': len(kept['test']),
-               'skipped_without_heart': skipped, 'min_heart_ml': MIN_HEART_ML}
+               'skipped_without_heart': skipped, 'min_heart_ml': MIN_HEART_ML,
+               'crop_margin_mm': MARGIN_MM, 'crop_superior_mm': SUPERIOR_MM}
     with open(os.path.join(out, 'summary.json'), 'w', encoding='utf-8') as fh:
         json.dump(summary, fh, indent=1)
     print(summary)
