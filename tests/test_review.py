@@ -155,3 +155,36 @@ def test_save_rebuilds_the_changed_mesh(tmp_path):
     assert (ds / 'liver.stl').exists() and (ds / 'lite' / 'liver.stl').exists()
     report = json.load(open(ds / 'report.json'))
     assert report['structures']['liver']['volume_cm3'] > 0 and 'reviewed_at' in report
+
+
+def test_to_voxel_inverts_slice_view(tmp_path):
+    s = review.ReviewSession(str(_dataset(tmp_path)))
+    vol = np.arange(np.prod(s.shape)).reshape(s.shape)
+    for view, index in (('axial', 5), ('coronal', 12), ('sagittal', 20)):
+        sl = review.slice_view(vol, view, index)
+        r, c = 3, 7
+        assert vol[s.to_voxel(view, index, c, r)] == sl[r, c]
+
+
+def test_ai_fix_changes_only_within_reach_and_undoes(tmp_path, monkeypatch):
+    import sys
+    import types
+    ds = _dataset(tmp_path)
+    s = review.ReviewSession(str(ds))
+    # a stand-in model: claims the whole box is aorta
+    fake = types.SimpleNamespace(
+        predict=lambda ct, sp, pts, flags, cls: (tuple(slice(0, n) for n in ct.shape), np.ones(ct.shape, bool)),
+        class_id=lambda name: None, available=lambda: True)
+    monkeypatch.setitem(sys.modules, 'vista_fix', fake)
+    before = s.labels.copy()
+    n = s.ai_fix('axial', 8, 1, [(16, 15, 1)], reach_mm=3.0)   # the ball's edge, next to the liver
+    assert n > 0
+    changed = np.argwhere(before != s.labels)
+    x, y, z = s.to_voxel('axial', 8, 16, 15)
+    dist = np.sqrt((((changed - [x, y, z]) * np.asarray(s.spacing)) ** 2).sum(1))
+    assert dist.max() <= 3.0                                  # nothing beyond the reach
+    assert (s.labels[before == 2] == 2).all()                  # the liver kept, no overwrite
+    s.undo()
+    assert np.array_equal(s.labels, before)
+    with pytest.raises(review.ReviewError):
+        s.ai_fix('axial', 8, 1, [(10, 15, 0)])                 # needs a click inside

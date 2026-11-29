@@ -290,6 +290,26 @@ def review_edit(ds: str, e: ReviewEdit):
         raise HTTPException(400, str(err))
 
 
+class ReviewFix(BaseModel):
+    view: str
+    index: int
+    label: int
+    clicks: list
+    reach_mm: float = 25.0
+    overwrite: bool = False
+
+
+@app.post('/api/review/{ds}/fix')
+def review_fix(ds: str, f: ReviewFix):
+    s = _review_session(ds)
+    try:
+        n = s.ai_fix(f.view, f.index, f.label, f.clicks, f.reach_mm, f.overwrite)
+        return Response(s.label_bytes(f.view, f.index), media_type='application/octet-stream',
+                        headers={'X-Changed': str(n), 'X-Unsaved': str(s.edits)})
+    except review.ReviewError as err:
+        raise HTTPException(400, str(err))
+
+
 @app.post('/api/review/{ds}/undo')
 def review_undo(ds: str):
     s = _review_session(ds)

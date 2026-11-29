@@ -55,3 +55,6 @@ docs/paper/*.docx
 
 # Printable phantom meshes: regenerate with python -m research.physical_phantom design
 docs/validation/phantom/*.stl
+
+# Downloaded model weights (python vista_fix.py download)
+models/

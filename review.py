@@ -260,6 +260,7 @@ class ReviewSession:
             'shape': list(self.shape), 'spacing_mm': list(self.spacing),
             'views': self.geometry, 'ct': self.ct is not None,
             'label_bytes': np.dtype(self.dtype).itemsize,
+            'ai_fix': self.ct is not None and _ai_available(),
             'unsaved': self.edits, 'dirty': [self.names[i - 1] for i in sorted(self.dirty)],
         }
 
@@ -321,11 +322,72 @@ class ReviewSession:
                 touched = set(np.unique(before[changed]).tolist()) | set(np.unique(sl[changed]).tolist())
                 touched.discard(0)
                 self.dirty |= touched
-                self.undo_stack.append((view, index, before))
+                self.undo_stack.append((view, index, None, before))
                 del self.undo_stack[:-UNDO_LIMIT]
                 self.edits += 1
                 self._log({'op': op, 'view': view, 'slice': index,
                            'structure': self.names[label - 1], 'pixels': n})
+            return n
+
+    def to_voxel(self, view, index, col, row):
+        """Canonical voxel (x, y, z) of a display pixel; the inverse of slice_view."""
+        c, r, top = int(round(col)), int(round(row)), self.shape[2] - 1
+        if view == 'axial':
+            return c, r, index
+        if view == 'coronal':
+            return c, index, top - r
+        return index, c, top - r
+
+    def ai_fix(self, view, index, label, clicks, reach_mm=25.0, overwrite=False):
+        """Correct one structure from clicks with VISTA3D (vista_fix.py).
+
+        clicks: (col, row, 1 inside | 0 outside) on the slice shown. Only voxels
+        within reach_mm of a click change, so the rest of the outline stays as
+        it was. Returns the number of voxels changed."""
+        import vista_fix
+        index = self._check(view, index)
+        label = int(label)
+        if not 1 <= label <= len(self.names):
+            raise ReviewError(f'unknown structure id {label}')
+        if self.ct is None:
+            raise ReviewError('AI fix needs the CT, which was not kept for this scan')
+        if not clicks or not any(int(k[2]) == 1 for k in clicks):
+            raise ReviewError('AI fix needs at least one click inside the structure')
+        pts = [self.to_voxel(view, index, k[0], k[1]) for k in clicks]
+        flags = [1 if int(k[2]) == 1 else 0 for k in clicks]
+        name = self.names[label - 1]
+        box, pred = vista_fix.predict(self.ct, self.spacing, pts, flags, vista_fix.class_id(name))
+        with self.lock:
+            # the part of the model's box within reach of the clicks
+            sp = np.asarray(self.spacing)
+            reach = np.ceil(reach_mm / sp).astype(int)
+            p = np.asarray(pts)
+            lo = np.maximum(p.min(0) - reach, [b.start for b in box])
+            hi = np.minimum(p.max(0) + reach + 1, [b.stop for b in box])
+            sub = tuple(slice(int(a), int(b)) for a, b in zip(lo, hi))
+            local = tuple(slice(s.start - b.start, s.stop - b.start) for s, b in zip(sub, box))
+            grid = np.ogrid[sub[0], sub[1], sub[2]]
+            near = np.zeros(tuple(s.stop - s.start for s in sub), bool)
+            for q in p:
+                d2 = sum(((g - c) * s) ** 2 for g, c, s in zip(grid, q, sp))
+                near |= d2 <= reach_mm ** 2
+            region = self.labels[sub]
+            before = region.copy()
+            m = pred[local]
+            add = near & m & (overwrite | (region == 0) | (region == label))
+            region[add] = label
+            region[near & ~m & (region == label)] = 0
+            changed = before != region
+            n = int(changed.sum())
+            if n:
+                touched = set(np.unique(before[changed]).tolist()) | set(np.unique(region[changed]).tolist())
+                touched.discard(0)
+                self.dirty |= touched
+                self.undo_stack.append((view, index, sub, before))
+                del self.undo_stack[:-UNDO_LIMIT]
+                self.edits += 1
+                self._log({'op': 'ai_fix', 'view': view, 'slice': index, 'structure': name,
+                           'clicks': len(pts), 'voxels': n, 'model': 'VISTA3D'})
             return n
 
     def undo(self):
@@ -333,8 +395,11 @@ class ReviewSession:
         with self.lock:
             if not self.undo_stack:
                 return None
-            view, index, before = self.undo_stack.pop()
-            slice_view(self.labels, view, index)[...] = before
+            view, index, box, before = self.undo_stack.pop()
+            if box is None:
+                slice_view(self.labels, view, index)[...] = before
+            else:
+                self.labels[box] = before
             self.edits = max(0, self.edits - 1)
             self._log({'op': 'undo', 'view': view, 'slice': index})
             return view, index
@@ -379,6 +444,14 @@ class ReviewSession:
             result.update(remesh_structures(self.ds_dir, paths))
         result['seconds'] = round(time.time() - t0, 1)
         return result
+
+
+def _ai_available():
+    try:
+        import vista_fix
+        return vista_fix.available()
+    except Exception:  # noqa: BLE001  (an optional tool must never break review)
+        return False
 
 
 # ── rebuilding meshes after a save ───────────────────────────────────────

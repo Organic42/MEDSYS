@@ -225,6 +225,7 @@
   .rv-seg.two{grid-template-columns:1fr 1fr;}
   .rv-seg button,.rv-actions button{font:500 12px var(--sans,inherit);padding:6px 0;border:1px solid var(--border);border-radius:6px;
     background:var(--surface);color:var(--text);cursor:pointer;}
+  .rv-seg .wide{grid-column:1/-1;}
   .rv-seg button[aria-pressed=true]{border-color:var(--primary);color:var(--text);background:var(--primary-soft);}
   .rv-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:14px;}
   .rv-actions button:disabled{opacity:.5;cursor:not-allowed;}
@@ -481,9 +482,17 @@
                 <button data-rv-tool="erase" aria-pressed="false">Erase</button>
                 <button data-rv-tool="fill" aria-pressed="false">Fill holes</button>
                 <button data-rv-tool="island" aria-pressed="false">Remove island</button>
+                <button data-rv-tool="ai" aria-pressed="false" class="wide" id="rvAiTool" hidden>AI fix (VISTA3D)</button>
               </div>
-              <div class="lbl">Brush</div>
-              <div class="range"><input type="range" id="rvRadius" min="0.5" max="15" step="0.5" value="3" aria-label="Brush radius in mm"><output id="rvRadiusOut">3 mm</output></div>
+              <div id="rvBrushCtl">
+                <div class="lbl">Brush</div>
+                <div class="range"><input type="range" id="rvRadius" min="0.5" max="15" step="0.5" value="3" aria-label="Brush radius in mm"><output id="rvRadiusOut">3 mm</output></div>
+              </div>
+              <div id="rvAiCtl" hidden>
+                <div class="lbl">Reach</div>
+                <div class="range"><input type="range" id="rvReach" min="5" max="60" step="5" value="25" aria-label="How far an AI fix may change the outline, in mm"><output id="rvReachOut">25 mm</output></div>
+                <p class="rv-keys" style="margin:-4px 0 10px">Click inside the structure to add it; Shift+click or right-click outside it to exclude. Only the outline within reach of your clicks changes.</p>
+              </div>
               <div class="togrow"><span>Paint over others</span><label class="switch"><input type="checkbox" id="rvOver" aria-label="Paint over other structures"><i></i></label></div>
               <div class="togrow"><span>Show all outlines</span><label class="switch"><input type="checkbox" id="rvAll" checked aria-label="Show all structure outlines"><i></i></label></div>
               <div class="rv-actions"><button id="rvUndo">Undo</button><button id="rvDiscard" disabled>Discard</button></div>
@@ -1015,7 +1024,7 @@ async function cardioLoad(ds, token){
 // time in the radiological convention and sends each edit as it is made.
 const RV = {ds:null, meta:null, view:'axial', idx:{}, ct:null, lab:null, rows:0, cols:0, tool:'paint',
             label:0, radius:3, overwrite:false, all:true, win:[400, 40], token:0, seq:0, stroke:null,
-            hover:null, fit:null, colors:[], busy:false};
+            hover:null, fit:null, colors:[], busy:false, reach:25, clicks:[], clickKey:''};
 const rvCanvas = $('rvCanvas'), rvCtx = rvCanvas.getContext('2d');
 const rvCT = document.createElement('canvas'), rvLB = document.createElement('canvas');
 const rvApi = q => `/api/review/${encodeURIComponent(RV.ds)}/${q}`;
@@ -1025,6 +1034,7 @@ const RV_AXIS = {axial:2, coronal:1, sagittal:0};   // the box axis each view's 
 
 function rvNote(t){ const n = $('rvNote'); n.textContent = t || ''; n.style.display = t ? '' : 'none'; }
 function rvStatus(unsaved){
+  RV.unsaved = unsaved;
   $('rvStatus').textContent = unsaved ? `${unsaved} unsaved edit${unsaved === 1 ? '' : 's'}` : 'No unsaved changes';
   $('rvSave').disabled = !unsaved || RV.busy;
   $('rvDiscard').disabled = !unsaved || RV.busy;
@@ -1056,6 +1066,7 @@ async function reviewOpen(){
     + (missing.length ? `<optgroup label="Not found in this scan">${missing.map(opt).join('')}</optgroup>` : '');
   for (const v of ['axial', 'coronal', 'sagittal']) RV.idx[v] = Math.floor(meta.views[v].count / 2);
   rvNote(meta.ct ? '' : 'The CT for this scan was not kept, so only the outlines show.');
+  $('rvAiTool').hidden = !meta.ai_fix;
   rvStatus(meta.unsaved);
   rvSetLabel((found.find(x => x.name === 'heart') || found[0] || meta.structures[0]).id, true);
 }
@@ -1145,6 +1156,14 @@ function rvPaint(){
   rvCtx.textAlign = 'left'; rvCtx.fillText(e[0], x + 8 * dpr, y + h / 2);
   rvCtx.textAlign = 'right'; rvCtx.fillText(e[1], x + w - 8 * dpr, y + h / 2);
   rvCtx.textAlign = 'center'; rvCtx.fillText(e[2], x + w / 2, y + 12 * dpr); rvCtx.fillText(e[3], x + w / 2, y + h - 12 * dpr);
+  if (RV.tool === 'ai' && RV.clickKey === `${RV.view}:${RV.idx[RV.view]}:${RV.label}`){
+    for (const [c, r, inside] of RV.clicks){
+      const cx = x + (c + 0.5) * RV.fit.sx, cy = y + (r + 0.5) * RV.fit.sy;
+      rvCtx.beginPath(); rvCtx.arc(cx, cy, 5 * dpr, 0, Math.PI * 2);
+      rvCtx.fillStyle = inside ? '#2E9E5B' : '#D6453D'; rvCtx.fill();
+      rvCtx.lineWidth = 1.5 * dpr; rvCtx.strokeStyle = '#FFFFFF'; rvCtx.stroke();
+    }
+  }
   if (RV.hover && (RV.tool === 'paint' || RV.tool === 'erase')){
     rvCtx.strokeStyle = RV.tool === 'paint' ? '#FF7A18' : '#FFFFFF'; rvCtx.lineWidth = 1.5 * dpr;
     rvCtx.beginPath();
@@ -1207,9 +1226,36 @@ function rvAt(q){
   const c = Math.round(q.col), r = Math.round(q.row);
   return c >= 0 && r >= 0 && c < RV.cols && r < RV.rows ? r * RV.cols + c : -1;
 }
+async function rvAiClick(q, inside){
+  const key = `${RV.view}:${RV.idx[RV.view]}:${RV.label}`;
+  if (RV.clickKey !== key){ RV.clicks = []; RV.clickKey = key; }
+  RV.clicks.push([+q.col.toFixed(2), +q.row.toFixed(2), inside ? 1 : 0]);
+  rvPaint();
+  if (!RV.clicks.some(k => k[2] === 1)){ rvNote('Click inside the structure first.'); setTimeout(() => rvNote(''), 2500); return; }
+  const v = RV.view, i = RV.idx[v], seq = ++RV.seq, t0 = performance.now();
+  RV.busy = true;
+  const slow = setTimeout(() => rvNote('Running the AI model (the first fix loads it, about half a minute)…'), 1500);
+  try {
+    const r = await fetch(rvApi('fix'), {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({view:v, index:i, label:RV.label, clicks:RV.clicks, reach_mm:RV.reach, overwrite:RV.overwrite})});
+    if (!r.ok){ let m = r.statusText; try { m = (await r.json()).detail || m; } catch(e){ /* not JSON */ } throw new Error(m); }
+    const buf = await r.arrayBuffer();
+    clearTimeout(slow); rvNote('');
+    if (seq === RV.seq && v === RV.view && i === RV.idx[v]){ RV.lab = rvLabels(buf); rvDrawLabels(); rvPaint(); }
+    rvStatus(+r.headers.get('X-Unsaved') || 0);
+    $('rvRead').textContent = `AI fix: ${(+r.headers.get('X-Changed')).toLocaleString()} voxels changed in ${((performance.now() - t0) / 1000).toFixed(1)} s`;
+  } catch(e){
+    clearTimeout(slow); rvNote(`AI fix not applied: ${e.message}`); setTimeout(() => rvNote(''), 4000);
+  } finally { RV.busy = false; rvStatus(RV.unsaved || 0); }
+}
+rvCanvas.addEventListener('contextmenu', e => { if (RV.tool === 'ai') e.preventDefault(); });
 rvCanvas.addEventListener('pointerdown', e => {
-  if (!RV.lab || e.button !== 0 || RV.busy) return;
+  if (!RV.lab || RV.busy) return;
   const q = rvPos(e);
+  if (RV.tool === 'ai' && (e.button === 0 || e.button === 2) && !(e.ctrlKey || e.metaKey)){
+    rvAiClick(q, e.button === 0 && !e.shiftKey); return;
+  }
+  if (e.button !== 0) return;
   if (e.ctrlKey || e.metaKey){ const i = rvAt(q); if (i >= 0 && RV.lab[i]) rvSetLabel(RV.lab[i], false); return; }
   if (RV.tool === 'paint' || RV.tool === 'erase'){
     RV.stroke = [[q.col, q.row]]; rvCanvas.setPointerCapture(e.pointerId); rvApplyLocal(RV.stroke);
@@ -1248,6 +1294,8 @@ document.querySelectorAll('[data-rv-tool]').forEach(b => {
   b.onclick = () => {
     RV.tool = b.dataset.rvTool;
     document.querySelectorAll('[data-rv-tool]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    $('rvAiCtl').hidden = RV.tool !== 'ai';
+    $('rvBrushCtl').hidden = RV.tool === 'ai';
     rvPaint();
   };
 });
@@ -1256,6 +1304,7 @@ $('rvWin').onchange = e => { RV.win = e.target.value.split(',').map(Number); if 
 $('rvStruct').onchange = e => rvSetLabel(e.target.value, true);
 $('rvRadius').oninput = e => { RV.radius = +e.target.value; $('rvRadiusOut').textContent = `${RV.radius} mm`; rvPaint(); };
 $('rvOver').onchange = e => { RV.overwrite = e.target.checked; };
+$('rvReach').oninput = e => { RV.reach = +e.target.value; $('rvReachOut').textContent = `${RV.reach} mm`; };
 $('rvAll').onchange = e => { RV.all = e.target.checked; if (RV.lab){ rvDrawLabels(); rvPaint(); } };
 $('rvUndo').onclick = rvUndo;
 $('rvDiscard').onclick = async () => {

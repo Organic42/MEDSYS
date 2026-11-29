@@ -23,3 +23,6 @@ rq>=1.16.0
 # Deep-learning engine (optional, GPU recommended)
 TotalSegmentator>=2.0.0
 dicom2nifti>=2.4.0
+# Review & correct: AI fix with VISTA3D (python vista_fix.py download); optional
+monai>=1.6.0
+safetensors>=0.4.0
