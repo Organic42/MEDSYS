@@ -205,6 +205,32 @@
   .stage.images #canvasHost,.stage.images .viewpanel,.stage.images .hint{display:none;}
   .stage.images .stage-title .t{color:#fff;}
   .stage.images .stage-title .s{color:#C3CAD4;}
+  /* review & correct (review.py) */
+  .rv{position:absolute;inset:0;display:none;gap:12px;padding:52px 12px 12px;}
+  .stage.review .rv{display:flex;}
+  .stage.review #canvasHost,.stage.review .viewpanel,.stage.review .hint,.stage.review .imgview{display:none;}
+  .rv-main{position:relative;flex:1;min-width:0;border-radius:12px;overflow:hidden;background:#0B0E12;}
+  .rv-main canvas{display:block;cursor:crosshair;touch-action:none;}
+  .rv-read{position:absolute;left:12px;bottom:10px;font:500 12px var(--mono);color:#E6E9ED;pointer-events:none;}
+  .rv-note{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;
+    color:#E6E9ED;font-size:14px;line-height:1.5;pointer-events:none;}
+  .rv-side{width:232px;flex:none;overflow:auto;background:rgba(255,255,255,.96);border:1px solid var(--border);
+    border-radius:var(--radius);padding:12px;}
+  .rv-side .lbl{font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--text-2);margin:0 0 6px;}
+  .rv-side select{width:100%;height:32px;border:1px solid var(--border);border-radius:8px;background:var(--surface);
+    padding:0 8px;font:inherit;font-size:13px;color:var(--text);margin-bottom:12px;}
+  .rv-side .range{margin-bottom:12px;}
+  .rv-side .range output{width:auto;min-width:44px;}
+  .rv-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-bottom:12px;}
+  .rv-seg.two{grid-template-columns:1fr 1fr;}
+  .rv-seg button,.rv-actions button{font:500 12px var(--sans,inherit);padding:6px 0;border:1px solid var(--border);border-radius:6px;
+    background:var(--surface);color:var(--text);cursor:pointer;}
+  .rv-seg button[aria-pressed=true]{border-color:var(--primary);color:var(--text);background:var(--primary-soft);}
+  .rv-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:14px;}
+  .rv-actions button:disabled{opacity:.5;cursor:not-allowed;}
+  .rv-side .togrow{margin-top:0;margin-bottom:8px;}
+  .rv-status{font-size:12px;color:var(--text-2);margin:8px 0 0;}
+  .rv-keys{font-size:11.5px;color:var(--muted);margin:10px 0 0;line-height:1.45;}
   .empty-stage{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:8px;
     text-align:center;color:var(--text-2);padding:24px;}
   .empty-stage strong{color:var(--text);font-size:16px;}
@@ -425,6 +451,47 @@
               <button class="swatch" data-bg="bg-slate" aria-pressed="false" title="Slate" aria-label="Slate background" style="background:#1F2933"></button>
             </div>
           </div>
+          <div class="rv" id="rv">
+            <div class="rv-main" id="rvMain">
+              <canvas id="rvCanvas" aria-label="CT slice with structure outlines; draw to correct the selected structure"></canvas>
+              <div class="rv-read" id="rvRead" aria-live="polite"></div>
+              <div class="rv-note" id="rvNote" style="display:none"></div>
+            </div>
+            <aside class="rv-side" aria-label="Review tools">
+              <div class="lbl">View</div>
+              <div class="rv-seg" role="group" aria-label="Slice direction">
+                <button data-rv-view="axial" aria-pressed="true">Axial</button>
+                <button data-rv-view="coronal" aria-pressed="false">Coronal</button>
+                <button data-rv-view="sagittal" aria-pressed="false">Sagittal</button>
+              </div>
+              <div class="lbl">Slice</div>
+              <div class="range"><input type="range" id="rvSlice" min="0" max="1" step="1" value="0" aria-label="Slice"><output id="rvSliceOut">—</output></div>
+              <div class="lbl">Window</div>
+              <select id="rvWin" aria-label="CT window">
+                <option value="400,40">Soft tissue</option>
+                <option value="700,150">Vessels (contrast)</option>
+                <option value="1500,-600">Lung</option>
+                <option value="2000,500">Bone</option>
+              </select>
+              <div class="lbl">Structure</div>
+              <select id="rvStruct" aria-label="Structure to correct"></select>
+              <div class="lbl">Tool</div>
+              <div class="rv-seg two" role="group" aria-label="Editing tool">
+                <button data-rv-tool="paint" aria-pressed="true">Paint</button>
+                <button data-rv-tool="erase" aria-pressed="false">Erase</button>
+                <button data-rv-tool="fill" aria-pressed="false">Fill holes</button>
+                <button data-rv-tool="island" aria-pressed="false">Remove island</button>
+              </div>
+              <div class="lbl">Brush</div>
+              <div class="range"><input type="range" id="rvRadius" min="0.5" max="15" step="0.5" value="3" aria-label="Brush radius in mm"><output id="rvRadiusOut">3 mm</output></div>
+              <div class="togrow"><span>Paint over others</span><label class="switch"><input type="checkbox" id="rvOver" aria-label="Paint over other structures"><i></i></label></div>
+              <div class="togrow"><span>Show all outlines</span><label class="switch"><input type="checkbox" id="rvAll" checked aria-label="Show all structure outlines"><i></i></label></div>
+              <div class="rv-actions"><button id="rvUndo">Undo</button><button id="rvDiscard" disabled>Discard</button></div>
+              <button class="btn-primary" id="rvSave" disabled>Save and rebuild 3D</button>
+              <p class="rv-status" id="rvStatus">No unsaved changes</p>
+              <p class="rv-keys">Scroll or arrow keys: change slice. Ctrl+click: pick the structure under the cursor. Ctrl+Z: undo.</p>
+            </aside>
+          </div>
           <div class="empty-stage"><strong>No scans yet</strong><span>Choose a DICOM zip in the Pipeline panel to build your first 3D model.</span></div>
         </section>
       </div>
@@ -432,6 +499,7 @@
         <div class="viewtabs" role="tablist" aria-label="View">
           <button class="vtab" role="tab" id="tab3d" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M21 7l-9 5-9-5"/></svg>3D model</button>
           <button class="vtab" role="tab" id="tabImg" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 16l5-5 4 4 3-3 6 6"/></svg>Slices &amp; renders</button>
+          <button class="vtab" role="tab" id="tabReview" aria-selected="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 00-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Review &amp; correct</button>
         </div>
         <div class="thumbs" id="thumbs"><span class="none">—</span></div>
       </div>
@@ -598,7 +666,7 @@ resize();
 // attached before vertices are merged; identical corners carry identical values.
 async function shiftMap(ds, path, corners){
   try{
-    const r = await fetch(`/output/${encodeURIComponent(ds.name)}/shift/${encodeURIComponent(path.split('/').pop().replace(/\.stl$/i, '.bin'))}`);
+    const r = await fetch(`/output/${encodeURIComponent(ds.name)}/shift/${encodeURIComponent(path.split('/').pop().replace(/\.stl$/i, '.bin'))}?v=${ds.rev || 0}`);
     if (!r.ok) return null;
     const b = new Uint8Array(await r.arrayBuffer());
     if (b.length !== corners) return null;
@@ -906,7 +974,7 @@ async function cardioLoad(ds, token){
   $('cardiacCard').style.display = 'none';
   let c;
   try{
-    const r = await fetch(`/output/${encodeURIComponent(ds.name)}/cardiac.json`);
+    const r = await fetch(`/output/${encodeURIComponent(ds.name)}/cardiac.json?v=${ds.rev || 0}`);
     if (!r.ok) return;
     c = await r.json();
   }catch(e){ return; }
@@ -942,6 +1010,279 @@ async function cardioLoad(ds, token){
   });
 }
 
+// ---------- Review & correct: slice-by-slice correction (review.py) ----------
+// The server holds the scan and its labels; the page shows one slice at a
+// time in the radiological convention and sends each edit as it is made.
+const RV = {ds:null, meta:null, view:'axial', idx:{}, ct:null, lab:null, rows:0, cols:0, tool:'paint',
+            label:0, radius:3, overwrite:false, all:true, win:[400, 40], token:0, seq:0, stroke:null,
+            hover:null, fit:null, colors:[], busy:false};
+const rvCanvas = $('rvCanvas'), rvCtx = rvCanvas.getContext('2d');
+const rvCT = document.createElement('canvas'), rvLB = document.createElement('canvas');
+const rvApi = q => `/api/review/${encodeURIComponent(RV.ds)}/${q}`;
+const rvHex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const RV_EDGE = {axial:['R', 'L', 'A', 'P'], coronal:['R', 'L', 'S', 'I'], sagittal:['A', 'P', 'S', 'I']};
+const RV_AXIS = {axial:2, coronal:1, sagittal:0};   // the box axis each view's slices run along
+
+function rvNote(t){ const n = $('rvNote'); n.textContent = t || ''; n.style.display = t ? '' : 'none'; }
+function rvStatus(unsaved){
+  $('rvStatus').textContent = unsaved ? `${unsaved} unsaved edit${unsaved === 1 ? '' : 's'}` : 'No unsaved changes';
+  $('rvSave').disabled = !unsaved || RV.busy;
+  $('rvDiscard').disabled = !unsaved || RV.busy;
+}
+async function rvJSON(r){
+  if (!r.ok){ let m = r.statusText; try { m = (await r.json()).detail || m; } catch(e){ /* not JSON */ } throw new Error(m); }
+  return r.json();
+}
+const rvLabels = buf => RV.meta.label_bytes === 2 ? new Uint16Array(buf) : new Uint8Array(buf);
+
+async function reviewOpen(){
+  const ds = DATASETS.find(d => d.name === $('dsSelect').value);
+  if (!ds || !ds.review) return;
+  if (RV.ds === ds.name && RV.meta){ rvResize(); return; }
+  RV.ds = ds.name; RV.meta = null; RV.ct = RV.lab = null; RV.fit = null;
+  rvResize();
+  rvNote('Preparing the scan for review. The first time takes about half a minute.');
+  let meta;
+  try { meta = await rvJSON(await fetch(rvApi('meta'))); }
+  catch(e){ if (RV.ds === ds.name){ rvNote(`Review is not available for this scan: ${e.message}`); RV.ds = null; } return; }
+  if (RV.ds !== ds.name) return;
+  RV.meta = meta;
+  RV.colors = [[0, 0, 0], ...meta.structures.map(x => rvHex(anatomyOf(x.name).color))];
+  const byName = (a, b) => pretty(a.name).localeCompare(pretty(b.name));
+  const opt = x => `<option value="${x.id}">${esc(pretty(x.name))}</option>`;
+  const found = meta.structures.filter(x => x.voxels).sort(byName);
+  const missing = meta.structures.filter(x => !x.voxels).sort(byName);
+  $('rvStruct').innerHTML = `<optgroup label="In this scan">${found.map(opt).join('')}</optgroup>`
+    + (missing.length ? `<optgroup label="Not found in this scan">${missing.map(opt).join('')}</optgroup>` : '');
+  for (const v of ['axial', 'coronal', 'sagittal']) RV.idx[v] = Math.floor(meta.views[v].count / 2);
+  rvNote(meta.ct ? '' : 'The CT for this scan was not kept, so only the outlines show.');
+  rvStatus(meta.unsaved);
+  rvSetLabel((found.find(x => x.name === 'heart') || found[0] || meta.structures[0]).id, true);
+}
+
+// Choose the structure to correct; with jump, centre every view on it.
+function rvSetLabel(id, jump){
+  RV.label = +id; $('rvStruct').value = String(RV.label);
+  const st = RV.meta.structures[RV.label - 1];
+  if (jump && st && st.box){
+    for (const v of ['axial', 'coronal', 'sagittal']){ const b = st.box.at(RV_AXIS[v]); RV.idx[v] = Math.floor((b[0] + b[1] - 1) / 2); }
+    rvSetView(RV.view);
+  } else if (RV.lab){ rvDrawLabels(); rvPaint(); }
+}
+function rvSetView(v){
+  RV.view = v;
+  document.querySelectorAll('[data-rv-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.rvView === v)));
+  const s = $('rvSlice'); s.max = RV.meta.views[v].count - 1; s.value = RV.idx[v];
+  rvLoad();
+}
+async function rvLoad(){
+  if (!RV.meta) return;
+  const tok = ++RV.token, v = RV.view, i = RV.idx[v], g = RV.meta.views[v];
+  $('rvSliceOut').textContent = `${i + 1}/${g.count}`;
+  let buf;
+  try { const r = await fetch(rvApi(`slice?view=${v}&index=${i}`)); if (!r.ok) return; buf = await r.arrayBuffer(); }
+  catch(e){ return; }
+  if (tok !== RV.token) return;                     // a newer slice was asked for meanwhile
+  const n = g.rows * g.cols;
+  RV.rows = g.rows; RV.cols = g.cols;
+  RV.ct = new Int16Array(buf, 0, n);
+  RV.lab = rvLabels(buf.slice(2 * n));
+  rvDrawCT(); rvDrawLabels(); rvPaint();
+}
+function rvStep(d){
+  if (!RV.meta) return;
+  const g = RV.meta.views[RV.view], i = Math.min(g.count - 1, Math.max(0, RV.idx[RV.view] + d));
+  if (i === RV.idx[RV.view]) return;
+  RV.idx[RV.view] = i; $('rvSlice').value = i; rvLoad();
+}
+
+// Drawing: the CT through the chosen window, the labels as a tint with a
+// solid edge (the selected structure stronger), at the slice's own size.
+function rvDrawCT(){
+  const {rows, cols, ct} = RV; rvCT.width = cols; rvCT.height = rows;
+  const g = rvCT.getContext('2d'), img = g.createImageData(cols, rows), px = img.data;
+  const [w, c] = RV.win, lo = c - w / 2, k = 255 / w;
+  for (let p = 0, n = rows * cols; p < n; p++){
+    let v = (ct[p] - lo) * k; v = v < 0 ? 0 : v > 255 ? 255 : v;
+    px[4 * p] = px[4 * p + 1] = px[4 * p + 2] = v; px[4 * p + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+}
+function rvDrawLabels(){
+  const {rows, cols, lab} = RV; rvLB.width = cols; rvLB.height = rows;
+  const g = rvLB.getContext('2d'), img = g.createImageData(cols, rows), px = img.data, only = RV.all ? 0 : RV.label;
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++){
+    const p = r * cols + c, L = lab[p];
+    if (!L || (only && L !== only)) continue;
+    const edge = c === 0 || r === 0 || c === cols - 1 || r === rows - 1
+      || lab[p - 1] !== L || lab[p + 1] !== L || lab[p - cols] !== L || lab[p + cols] !== L;
+    const col = RV.colors[L] || [255, 122, 24], mine = L === RV.label;
+    px[4 * p] = col[0]; px[4 * p + 1] = col[1]; px[4 * p + 2] = col[2];
+    px[4 * p + 3] = edge ? (mine ? 255 : 210) : (mine ? 110 : 45);
+  }
+  g.putImageData(img, 0, 0);
+}
+function rvResize(){
+  const host = $('rvMain'), dpr = Math.min(devicePixelRatio || 1, 2);
+  const w = Math.max(1, host.clientWidth), h = Math.max(1, host.clientHeight);
+  rvCanvas.width = Math.round(w * dpr); rvCanvas.height = Math.round(h * dpr);
+  rvCanvas.style.width = `${w}px`; rvCanvas.style.height = `${h}px`;
+  rvPaint();
+}
+window.addEventListener('resize', () => { if ($('stage').classList.contains('review')) rvResize(); });
+function rvPaint(){
+  const W = rvCanvas.width, H = rvCanvas.height;
+  rvCtx.fillStyle = '#0B0E12'; rvCtx.fillRect(0, 0, W, H);
+  if (!RV.lab || !RV.meta) return;
+  const [rmm, cmm] = RV.meta.views[RV.view].px_mm;
+  const pw = RV.cols * cmm, ph = RV.rows * rmm, s = Math.min(W / pw, H / ph) * 0.94;
+  const w = pw * s, h = ph * s, x = (W - w) / 2, y = (H - h) / 2, dpr = W / (rvCanvas.clientWidth || W);
+  RV.fit = {x, y, sx: w / RV.cols, sy: h / RV.rows};
+  rvCtx.imageSmoothingEnabled = true; rvCtx.drawImage(rvCT, x, y, w, h);
+  rvCtx.imageSmoothingEnabled = false; rvCtx.drawImage(rvLB, x, y, w, h);
+  const e = RV_EDGE[RV.view];                      // which side of the patient each edge is
+  rvCtx.fillStyle = '#C3CAD4'; rvCtx.font = `600 ${12 * dpr}px Inter, system-ui, sans-serif`; rvCtx.textBaseline = 'middle';
+  rvCtx.textAlign = 'left'; rvCtx.fillText(e[0], x + 8 * dpr, y + h / 2);
+  rvCtx.textAlign = 'right'; rvCtx.fillText(e[1], x + w - 8 * dpr, y + h / 2);
+  rvCtx.textAlign = 'center'; rvCtx.fillText(e[2], x + w / 2, y + 12 * dpr); rvCtx.fillText(e[3], x + w / 2, y + h - 12 * dpr);
+  if (RV.hover && (RV.tool === 'paint' || RV.tool === 'erase')){
+    rvCtx.strokeStyle = RV.tool === 'paint' ? '#FF7A18' : '#FFFFFF'; rvCtx.lineWidth = 1.5 * dpr;
+    rvCtx.beginPath();
+    rvCtx.ellipse(RV.hover.X, RV.hover.Y, Math.max(RV.radius / cmm * RV.fit.sx, 2), Math.max(RV.radius / rmm * RV.fit.sy, 2), 0, 0, Math.PI * 2);
+    rvCtx.stroke();
+  }
+}
+
+// The brush rule of review.brush_mask, for an instant preview while drawing.
+function rvBrush(points){
+  const [rmm, cmm] = RV.meta.views[RV.view].px_mm, R = Math.max(RV.radius, 0.5 * Math.max(rmm, cmm)), out = [];
+  const cs = points.map(q => q[0]), rs = points.map(q => q[1]);
+  const c0 = Math.max(Math.floor(Math.min(...cs) - R / cmm), 0), c1 = Math.min(Math.ceil(Math.max(...cs) + R / cmm) + 1, RV.cols);
+  const r0 = Math.max(Math.floor(Math.min(...rs) - R / rmm), 0), r1 = Math.min(Math.ceil(Math.max(...rs) + R / rmm) + 1, RV.rows);
+  const segs = points.length > 1 ? points.slice(1).map((b, k) => [points.at(k), b]) : [[points[0], points[0]]];
+  for (let r = r0; r < r1; r++) for (let c = c0; c < c1; c++){
+    const X = c * cmm, Y = r * rmm; let d2 = Infinity;
+    for (const [a, b] of segs){
+      const ax = a[0] * cmm, ay = a[1] * rmm, vx = b[0] * cmm - ax, vy = b[1] * rmm - ay, n2 = vx * vx + vy * vy;
+      const t = n2 ? Math.min(1, Math.max(0, ((X - ax) * vx + (Y - ay) * vy) / n2)) : 0;
+      const dx = X - ax - t * vx, dy = Y - ay - t * vy; d2 = Math.min(d2, dx * dx + dy * dy);
+    }
+    if (d2 <= R * R) out.push(r * RV.cols + c);
+  }
+  return out;
+}
+function rvApplyLocal(points){
+  const L = RV.label, lab = RV.lab;
+  for (const p of rvBrush(points)){
+    if (RV.tool === 'paint'){ if (RV.overwrite || lab[p] === 0 || lab[p] === L) lab[p] = L; }
+    else if (lab[p] === L) lab[p] = 0;
+  }
+  rvDrawLabels(); rvPaint();
+}
+async function rvSend(body){
+  const v = RV.view, i = RV.idx[v], seq = ++RV.seq;
+  let r;
+  try {
+    r = await fetch(rvApi('edit'), {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({view:v, index:i, label:RV.label, radius_mm:RV.radius, overwrite:RV.overwrite, ...body})});
+    if (!r.ok){ let m = r.statusText; try { m = (await r.json()).detail || m; } catch(e){ /* not JSON */ } throw new Error(m); }
+  } catch(e){ rvNote(`Edit not applied: ${e.message}`); setTimeout(() => rvNote(''), 3000); rvLoad(); return; }
+  const buf = await r.arrayBuffer();
+  if (seq === RV.seq && v === RV.view && i === RV.idx[v]){ RV.lab = rvLabels(buf); rvDrawLabels(); rvPaint(); }
+  rvStatus(+r.headers.get('X-Unsaved') || 0);
+}
+async function rvUndo(){
+  if (!RV.meta || RV.busy) return;
+  const r = await rvJSON(await fetch(rvApi('undo'), {method:'POST'}));
+  rvStatus(r.unsaved);
+  if (r.view){ RV.idx[r.view] = r.index; rvSetView(r.view); }
+}
+
+function rvPos(e){
+  const b = rvCanvas.getBoundingClientRect(), dpr = rvCanvas.width / b.width, f = RV.fit || {x:0, y:0, sx:1, sy:1};
+  const X = (e.clientX - b.left) * dpr, Y = (e.clientY - b.top) * dpr;
+  return {X, Y, col:(X - f.x) / f.sx - 0.5, row:(Y - f.y) / f.sy - 0.5};
+}
+function rvAt(q){
+  const c = Math.round(q.col), r = Math.round(q.row);
+  return c >= 0 && r >= 0 && c < RV.cols && r < RV.rows ? r * RV.cols + c : -1;
+}
+rvCanvas.addEventListener('pointerdown', e => {
+  if (!RV.lab || e.button !== 0 || RV.busy) return;
+  const q = rvPos(e);
+  if (e.ctrlKey || e.metaKey){ const i = rvAt(q); if (i >= 0 && RV.lab[i]) rvSetLabel(RV.lab[i], false); return; }
+  if (RV.tool === 'paint' || RV.tool === 'erase'){
+    RV.stroke = [[q.col, q.row]]; rvCanvas.setPointerCapture(e.pointerId); rvApplyLocal(RV.stroke);
+  } else rvSend({op:RV.tool, points:[[q.col, q.row]]});
+});
+rvCanvas.addEventListener('pointermove', e => {
+  if (!RV.lab) return;
+  const q = rvPos(e), i = rvAt(q);
+  RV.hover = q;
+  if (i >= 0){
+    const L = RV.lab[i], name = L ? pretty(RV.meta.structures[L - 1].name) : 'No structure';
+    $('rvRead').textContent = RV.meta.ct ? `${name} · ${RV.ct[i]} HU` : name;
+  } else $('rvRead').textContent = '';
+  if (RV.stroke){
+    const last = RV.stroke.at(-1);
+    if (Math.hypot(q.col - last[0], q.row - last[1]) >= 0.5){ RV.stroke.push([q.col, q.row]); rvApplyLocal([last, [q.col, q.row]]); return; }
+  }
+  rvPaint();
+});
+rvCanvas.addEventListener('pointerleave', () => { RV.hover = null; $('rvRead').textContent = ''; rvPaint(); });
+rvCanvas.addEventListener('pointerup', () => {
+  if (!RV.stroke) return;
+  const pts = RV.stroke.map(q => [+q[0].toFixed(2), +q[1].toFixed(2)]);
+  RV.stroke = null;
+  rvSend({op:RV.tool, points:pts});
+});
+rvCanvas.addEventListener('wheel', e => { if (!RV.meta) return; e.preventDefault(); rvStep(e.deltaY > 0 ? 1 : -1); }, {passive:false});
+document.addEventListener('keydown', e => {
+  if (!$('stage').classList.contains('review') || !RV.meta || e.target.closest('input, select, textarea')) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z'){ e.preventDefault(); rvUndo(); }
+  else if (e.key === 'ArrowUp' || e.key === 'PageUp'){ e.preventDefault(); rvStep(1); }
+  else if (e.key === 'ArrowDown' || e.key === 'PageDown'){ e.preventDefault(); rvStep(-1); }
+});
+document.querySelectorAll('[data-rv-view]').forEach(b => { b.onclick = () => { if (RV.meta) rvSetView(b.dataset.rvView); }; });
+document.querySelectorAll('[data-rv-tool]').forEach(b => {
+  b.onclick = () => {
+    RV.tool = b.dataset.rvTool;
+    document.querySelectorAll('[data-rv-tool]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    rvPaint();
+  };
+});
+$('rvSlice').oninput = e => { if (!RV.meta) return; RV.idx[RV.view] = +e.target.value; rvLoad(); };
+$('rvWin').onchange = e => { RV.win = e.target.value.split(',').map(Number); if (RV.ct){ rvDrawCT(); rvPaint(); } };
+$('rvStruct').onchange = e => rvSetLabel(e.target.value, true);
+$('rvRadius').oninput = e => { RV.radius = +e.target.value; $('rvRadiusOut').textContent = `${RV.radius} mm`; rvPaint(); };
+$('rvOver').onchange = e => { RV.overwrite = e.target.checked; };
+$('rvAll').onchange = e => { RV.all = e.target.checked; if (RV.lab){ rvDrawLabels(); rvPaint(); } };
+$('rvUndo').onclick = rvUndo;
+$('rvDiscard').onclick = async () => {
+  if (!RV.meta || !confirm('Discard all unsaved edits to this scan?')) return;
+  const r = await rvJSON(await fetch(rvApi('discard'), {method:'POST'}));
+  rvStatus(r.unsaved); rvLoad();
+};
+$('rvSave').onclick = async () => {
+  if (!RV.meta) return;
+  const ds = RV.ds;
+  RV.busy = true; rvStatus(1); $('rvSave').textContent = 'Saving and rebuilding…';
+  rvNote('Saving the corrected outlines and rebuilding their 3D models…');
+  try {
+    const r = await rvJSON(await fetch(rvApi('save'), {method:'POST'}));
+    RV.busy = false; RV.ds = null; RV.meta = null; rvNote('');
+    $('rvSave').textContent = 'Save and rebuild 3D';
+    await loadDatasets(ds);                         // the rebuilt models, in the 3D view
+    const names = r.meshed.map(pretty).join(', ') || 'no models';
+    const hint = $('hint'), was = hint.textContent;
+    hint.textContent = `Saved. Rebuilt ${names} in ${r.seconds} s.`;
+    setTimeout(() => { hint.textContent = was; }, 8000);
+  } catch(e){
+    RV.busy = false; $('rvSave').textContent = 'Save and rebuild 3D';
+    rvNote(`Save failed: ${e.message}`); rvStatus(1);
+  }
+};
+
 // Render on demand: only when the view or the scene changed, and never while
 // the Renders tab covers the 3D view. Any input on the page counts as a change,
 // and a slow heartbeat catches anything else (meshes arriving, layout).
@@ -953,7 +1294,7 @@ setInterval(invalidate, 400);
 (function loop(){
   requestAnimationFrame(loop);
   if (ctrl.enabled && ctrl.update()) dirty = true;
-  if (!dirty || $('stage').classList.contains('images')) return;
+  if (!dirty || $('stage').classList.contains('images') || $('stage').classList.contains('review')) return;
   dirty = false;
   sliceGroup.position.copy(group.position);
   if (SLICE.plane) clipPlane.constant = SLICE.plane.position.z + group.position.z;
@@ -1066,13 +1407,17 @@ $('snapshot').onclick = () => {
 
 // ---------- view tabs: 3D model / slices & renders ----------
 function showView(which){
-  const img = which === 'images';
+  const img = which === 'images', rv = which === 'review';
   $('stage').classList.toggle('images', img);
-  $('tab3d').setAttribute('aria-selected', img ? 'false' : 'true');
-  $('tabImg').setAttribute('aria-selected', img ? 'true' : 'false');
-  if (!img) resize();
+  $('stage').classList.toggle('review', rv);
+  $('tab3d').setAttribute('aria-selected', String(which === '3d'));
+  $('tabImg').setAttribute('aria-selected', String(img));
+  $('tabReview').setAttribute('aria-selected', String(rv));
+  if (which === '3d') resize();
+  if (rv) reviewOpen();
 }
 $('tab3d').onclick = () => showView('3d');
+$('tabReview').onclick = () => showView('review');
 $('tabImg').onclick = () => { const first = document.querySelector('.thumb'); if (first) first.click(); };
 
 // ---------- model loading + mesh checks ----------
@@ -1094,7 +1439,7 @@ function loadModel(ds){
   };
   ds.meshes.forEach(path => {
     const label = labelOf(path);
-    loader.load(`/output/${encodeURIComponent(ds.name)}/${path}`, async geo => {
+    loader.load(`/output/${encodeURIComponent(ds.name)}/${path}?v=${ds.rev || 0}`, async geo => {
       if (token !== loadToken){ geo.dispose(); return; }
       // STL repeats every vertex per triangle, so per-vertex normals would be
       // per-face (faceted). Merge shared vertices first for smooth shading.
@@ -1108,7 +1453,7 @@ function loadModel(ds){
       const mat = new THREE.MeshStandardMaterial({color:p.color, roughness:.5, metalness:0, envMapIntensity:.8});
       const mesh = new THREE.Mesh(smooth, mat); group.add(mesh);
       p.full = smooth; p.lite = null; p.liteMissing = false;
-      p.liteUrl = `/output/${encodeURIComponent(ds.name)}/lite/${encodeURIComponent(path.split('/').pop())}`;
+      p.liteUrl = `/output/${encodeURIComponent(ds.name)}/lite/${encodeURIComponent(path.split('/').pop())}?v=${ds.rev || 0}`;
       if (SOFTWARE_GL || RENDER !== 'surface') setTimeout(applyDetail);
       p.mesh = mesh; p.mat = mat; mesh.visible = p.visible;
       if (SLICE.on && SLICE.vol) mat.clippingPlanes = [clipPlane];
@@ -1401,6 +1746,8 @@ function selectDataset(name){
   $('stageTitle').textContent = ds.name;
   $('stageSub').textContent = r.engine ? `${r.engine}${r.fast_mode ? ' · fast' : ''}` : '';
   showView('3d');
+  $('tabReview').hidden = !ds.review;
+  RV.ds = null; RV.meta = null;
   loadToken++;              // drop any meshes still arriving for the previous scan
   measureClear(); cardioClear(); tip.style.display = 'none';
   VIEW.axcodes = ['L', 'A', 'S']; setMirror(false);   // unknown until ct_preview.json says otherwise

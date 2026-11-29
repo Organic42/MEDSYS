@@ -556,6 +556,13 @@ def run_totalseg(input_dir, outdir, modality='CT', fast=True):
     with open(os.path.join(outdir, 'report.json'), 'w') as f:
         json.dump(report, f, indent=2)
 
+    # Keep the scan itself next to its masks for radiologist review (review.py).
+    if config.KEEP_CT:
+        try:
+            shutil.copy2(nifti, os.path.join(outdir, 'ct.nii.gz'))
+        except OSError as e:
+            print(f"  CT not kept for review: {e}", flush=True)
+
     # cleanup intermediate NIfTI working dir
     try:
         shutil.rmtree(work)

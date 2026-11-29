@@ -51,6 +51,10 @@ MAX_QUEUE = int(os.environ.get('VRSEG_MAX_QUEUE', '3'))
 # with the raw segmentation surface, adding a fraction of a second per mesh.
 ACCURACY = os.environ.get('VRSEG_ACCURACY', 'on').lower() != 'off'
 
+# Keep the converted CT (ct.nii.gz) beside the masks so a radiologist can
+# review and correct the segmentation slice by slice (review.py).
+KEEP_CT = os.environ.get('VRSEG_KEEP_CT', 'on').lower() != 'off'
+
 # Meshing processes per TotalSegmentator job (segmentation_pipeline.mesh_structures):
 # 0 picks min(12, cores), where the speed-up levelled off on a 24-thread CPU;
 # 1 meshes every structure in the job's own process, as before.

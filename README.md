@@ -89,6 +89,7 @@ Upload a zipped DICOM study in the browser. MEDSYS detects the modality, segment
 | **CT slice view** | The original scan at any level inside the 3D view, with each model's outline drawn in its colour where it crosses the slice, so the fit can be checked against the image |
 | **Cardiac measurements** | The aorta's largest width in its ascending part, arch and descending part, measured across a cut at right angles to its centreline, plus the heart's volume; on the case above 42.2, 37.8 and 34.2 mm and 740 ml. Chamber volumes are added when the TotalSegmentator heart-chamber model (free academic licence) is installed. Research figures, not for diagnosis |
 | **Views** | One-click front, back, side, top and LAO/RAO 30° views, set from the scan's own orientation so the patient's left is always on the correct side; structure names on hover |
+| **Review & correct** | A radiologist checks the AI's outlines on axial, coronal and sagittal CT slices and corrects them with a brush measured in millimetres, fill holes and remove island; saving rebuilds only the changed 3D models, keeps the AI's original outline and logs every edit |
 | **Viewer** | Smooth shading, studio lighting and anatomical colours; light copies of each model (at most 2,000 triangles) for wireframe and X-ray; rendering only when the view changes; automatic light models in browsers without graphics acceleration |
 
 <img src="docs/images/ct-slice-overlay.jpg" alt="CT slice through the chest at heart level inside the 3D view, with coloured outlines of the reconstructed structures" width="60%">

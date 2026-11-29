@@ -11,14 +11,16 @@ import shutil
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
-from fastapi import FastAPI, UploadFile, File, Form, Header, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, Header, HTTPException, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
 import accuracy
 import config
 import gpu_worker
 import jobstore
 import publicdemo
+import review
 import tasks
 
 app = FastAPI(title="MEDSYS")
@@ -225,10 +227,87 @@ def list_datasets(x_visitor: str = Header(None)):
                             validation = json.load(fh)
                     except Exception:
                         pass
+                rp = os.path.join(d, 'report.json')
                 out.append({'name': name, 'images': pngs, 'meshes': meshes,
                             'report': report, 'validation': validation,
-                            'accuracy': accuracy.for_dataset(d, report)})
+                            'accuracy': accuracy.for_dataset(d, report),
+                            # changes when a review save rebuilds meshes, so the
+                            # viewer fetches the new files instead of cached ones
+                            'rev': int(os.path.getmtime(rp)) if os.path.exists(rp) else 0,
+                            'review': (not config.PUBLIC_DEMO) and review.available(d)})
     return {'datasets': out}
+
+
+# ── Radiologist review (review.py) ───────────────────────────────────────
+# Slice-by-slice correction of a scan's structures. Off in the public demo.
+
+class ReviewEdit(BaseModel):
+    op: str
+    view: str
+    index: int
+    label: int
+    points: list = []
+    radius_mm: float = 3.0
+    overwrite: bool = False
+
+
+def _review_session(ds, reload=False):
+    if config.PUBLIC_DEMO:
+        raise HTTPException(403, 'Review is not available in the public demo')
+    root = os.path.realpath(config.OUTPUT_ROOT)
+    d = os.path.realpath(os.path.join(root, ds))
+    if os.path.dirname(d) != root or not os.path.isdir(d):
+        raise HTTPException(404, 'No such scan')
+    try:
+        return review.session(d, reload=reload)
+    except review.ReviewError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get('/api/review/{ds}/meta')
+def review_meta(ds: str):
+    s = _review_session(ds)
+    return s.meta()
+
+
+@app.get('/api/review/{ds}/slice')
+def review_slice(ds: str, view: str, index: int):
+    s = _review_session(ds)
+    try:
+        return Response(s.slice_bytes(view, index), media_type='application/octet-stream')
+    except review.ReviewError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post('/api/review/{ds}/edit')
+def review_edit(ds: str, e: ReviewEdit):
+    s = _review_session(ds)
+    try:
+        n = s.edit(e.op, e.view, e.index, e.label, e.points, e.radius_mm, e.overwrite)
+        return Response(s.label_bytes(e.view, e.index), media_type='application/octet-stream',
+                        headers={'X-Changed': str(n), 'X-Unsaved': str(s.edits)})
+    except review.ReviewError as err:
+        raise HTTPException(400, str(err))
+
+
+@app.post('/api/review/{ds}/undo')
+def review_undo(ds: str):
+    s = _review_session(ds)
+    done = s.undo()
+    return {'view': done[0] if done else None, 'index': done[1] if done else None,
+            'unsaved': s.edits}
+
+
+@app.post('/api/review/{ds}/save')
+def review_save(ds: str):
+    s = _review_session(ds)
+    return s.save()
+
+
+@app.post('/api/review/{ds}/discard')
+def review_discard(ds: str):
+    s = _review_session(ds, reload=True)
+    return {'unsaved': s.edits}
 
 
 # static: serve generated outputs and the frontend
