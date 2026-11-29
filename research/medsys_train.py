@@ -1,18 +1,20 @@
 """Train the MEDSYS cardiac model faster than nnU-Net's default recipe.
 
-    python -P research/medsys_train.py --fold 0 [--plans nnUNetPlans_14G] [--continue]
+    python -P research/medsys_train.py --fold 0 [--plans nnUNetPlans_10G] [--continue]
 
 nnU-Net's default trainer runs 1000 epochs of 250 batches, planned for an
 8 GB GPU. For seven structures on heart-cropped scans that is far more than
 needed. MedsysTrainer keeps nnU-Net's network, augmentation and loss, and:
 
-  * caps training at MEDSYS_EPOCHS (300); the learning-rate schedule spans it
+  * caps training at MEDSYS_EPOCHS (150); the learning-rate schedule spans it
+    (the first full run reached 0.83-0.92 validation Dice by epoch 9)
   * stops early once nnU-Net's validation Dice (its EMA pseudo Dice) has not
-    improved for MEDSYS_PATIENCE epochs (40), after MEDSYS_MIN_EPOCHS (100)
-  * at each milestone (MEDSYS_MILESTONES, default 50,100,200,300) saves
+    improved for MEDSYS_PATIENCE epochs (25), after MEDSYS_MIN_EPOCHS (60)
+  * at each milestone (MEDSYS_MILESTONES, default 25,50,100,150) saves
     checkpoint_ep<N>.pth and appends the epoch, Dice per structure, epoch time
     and hours so far to milestones.json, so a milestone can be benchmarked
     while training goes on
+  * stops before MEDSYS_DEADLINE (unix time) if one is set
   * lets TF32 run the float32 parts on the tensor cores
 
 Run it with plans made for the whole GPU (the orchestrator plans with
@@ -38,10 +40,10 @@ def _env_int(name, default):
 class MedsysTrainer(nnUNetTrainer):
     def __init__(self, plans, configuration, fold, dataset_json, device=torch.device('cuda')):
         super().__init__(plans, configuration, fold, dataset_json, device)
-        self.num_epochs = _env_int('MEDSYS_EPOCHS', 300)
-        self.patience = _env_int('MEDSYS_PATIENCE', 40)
-        self.min_epochs = _env_int('MEDSYS_MIN_EPOCHS', 100)
-        self.milestones = sorted(int(m) for m in os.environ.get('MEDSYS_MILESTONES', '50,100,200,300').split(','))
+        self.num_epochs = _env_int('MEDSYS_EPOCHS', 150)
+        self.patience = _env_int('MEDSYS_PATIENCE', 25)
+        self.min_epochs = _env_int('MEDSYS_MIN_EPOCHS', 60)
+        self.milestones = sorted(int(m) for m in os.environ.get('MEDSYS_MILESTONES', '25,50,100,150').split(','))
         self.started = time.time()
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
@@ -55,6 +57,13 @@ class MedsysTrainer(nnUNetTrainer):
         return list(self._log_store().get('ema_fg_dice', []))
 
     def should_stop(self):
+        deadline = float(os.environ.get('MEDSYS_DEADLINE', 0) or 0)     # unix time, 0 = none
+        if deadline:
+            log = self._log_store()
+            last = log['epoch_end_timestamps'][-1] - log['epoch_start_timestamps'][-1]
+            if time.time() + last > deadline:
+                self.print_to_log_file('Stopping: the next epoch would end after the time limit')
+                return True
         ema = self._ema()
         if self.current_epoch < self.min_epochs or not ema:
             return False
@@ -110,12 +119,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--fold', type=int, default=0)
     ap.add_argument('--plans', default='nnUNetPlans')
+    ap.add_argument('--dataset', default=DATASET)
     ap.add_argument('--configuration', default='3d_fullres')
     ap.add_argument('--continue', dest='cont', action='store_true')
     a = ap.parse_args()
     from batchgenerators.utilities.file_and_folder_operations import load_json
     from nnunetv2.paths import nnUNet_preprocessed
-    folder = os.path.join(nnUNet_preprocessed, DATASET)
+    folder = os.path.join(nnUNet_preprocessed, a.dataset)
     plans = load_json(os.path.join(folder, f'{a.plans}.json'))
     plans['continue_training'] = a.cont          # nnU-Net 2.7 reads this from the plans, as its launcher sets it
     trainer = MedsysTrainer(plans, a.configuration, a.fold, load_json(os.path.join(folder, 'dataset.json')),

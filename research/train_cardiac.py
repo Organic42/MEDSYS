@@ -1,7 +1,7 @@
 """Build and train the MEDSYS cardiac model (nnU-Net v2), end to end.
 
     python -P research/train_cardiac.py [--fold 0] [--wait-log DOWNLOAD_LOG] [--root data]
-                                        [--gpu-gb 14]
+                                        [--gpu-gb 10]
 
 Stages, each skipped when already done, so a stopped run simply restarts:
   1. wait for the dataset download to report "MD5 OK" (only with --wait-log)
@@ -72,6 +72,29 @@ def run(cmd, env, fh):
         raise RuntimeError(f'{cmd[0]} failed with exit code {p.returncode}')
 
 
+def unzip(path, dest):
+    """Extract member by member: resumes (skips files already complete) and
+    skips members that fail their CRC check instead of stopping. The published
+    TotalSegmentator v1 zip matches Zenodo's MD5 yet holds at least one member
+    with a bad CRC (s0864/ct.nii.gz); its case is left out downstream."""
+    bad = []
+    with zipfile.ZipFile(path) as z:
+        for info in z.infolist():
+            target = os.path.join(dest, *[p for p in info.filename.split('/') if p not in ('', '..')])
+            if info.is_dir():
+                os.makedirs(target, exist_ok=True)
+                continue
+            if os.path.exists(target) and os.path.getsize(target) == info.file_size:
+                continue
+            try:
+                z.extract(info, dest)                 # zipfile drops absolute and '..' parts of names
+            except zipfile.BadZipFile:
+                bad.append(info.filename)
+                if os.path.exists(target):
+                    os.remove(target)
+    return bad
+
+
 def find_dataset_dir(root):
     for d, _dirs, files in os.walk(root):
         if 'meta.csv' in files:
@@ -83,7 +106,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--fold', default='0')
     ap.add_argument('--wait-log')
-    ap.add_argument('--gpu-gb', type=int, default=14)
+    ap.add_argument('--gpu-gb', type=int, default=10)
     ap.add_argument('--root', default=os.path.join(os.path.dirname(HERE), 'data'))
     ap.add_argument('--workers', type=int, default=8)
     a = ap.parse_args()
@@ -112,8 +135,10 @@ def main():
             extracted = os.path.join(src, 'extracted')
             if not os.path.exists(os.path.join(extracted, '.done')):
                 log('unzipping the dataset', fh)
-                with zipfile.ZipFile(os.path.join(src, 'Totalsegmentator_dataset.zip')) as z:
-                    z.extractall(extracted)            # zipfile drops absolute and '..' parts of names
+                bad = unzip(os.path.join(src, 'Totalsegmentator_dataset.zip'), extracted)
+                with open(os.path.join(extracted, 'bad_members.txt'), 'w', encoding='utf-8') as out:
+                    out.write(''.join(f'{b}\n' for b in bad))
+                log(f'unzipped; {len(bad)} corrupt file(s) in the published zip skipped: {bad}', fh)
                 open(os.path.join(extracted, '.done'), 'w').close()
             ds_dir = find_dataset_dir(extracted)
             if not ds_dir:
@@ -139,7 +164,7 @@ def main():
             if os.path.exists(os.path.join(fold_dir, 'checkpoint_final.pth')):
                 log(f'fold {a.fold} already trained', fh)
                 return
-            cmd = [sys.executable, '-P', os.path.join(HERE, 'medsys_train.py'), '--fold', str(a.fold), '--plans', plans]
+            cmd = [sys.executable, '-u', '-P', os.path.join(HERE, 'medsys_train.py'), '--fold', str(a.fold), '--plans', plans]
             if os.path.exists(os.path.join(fold_dir, 'checkpoint_latest.pth')):
                 cmd.append('--continue')
             log(f'training fold {a.fold}', fh)
