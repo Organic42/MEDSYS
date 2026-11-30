@@ -7,7 +7,9 @@ The model was trained on crops around its target, so by default each test
 scan is cut to that region first (--locate ref: the box around the reference
 outline with the training margins; in the app, TotalSegmentator's outline
 plays this part), predicted, and pasted back into the whole scan. --locate
-none predicts the whole scan as is.
+none predicts the whole scan as is. --locate-root DIR takes the box from
+another engine's outlines instead of the reference (DIR/<case>/<structure>.nii.gz,
+e.g. TotalSegmentator's own heart): the real-world test, nothing given.
 
 Writes, in the model folder: test_pred/ (one label map per case), test_split/
 (one mask per structure, the layout benchmark.py reads), benchmark.json and
@@ -34,6 +36,7 @@ def main():
     ap.add_argument('--limit', type=int, default=0, help='score only the first N test cases (a quick check)')
     ap.add_argument('--locate', choices=('ref', 'none'), default='ref')
     ap.add_argument('--task', choices=('cardiac', 'neuro'), default='cardiac')
+    ap.add_argument('--locate-root', help="find the region from this engine's outlines, not the reference")
     a = ap.parse_args()
 
     import nibabel as nib
@@ -63,7 +66,8 @@ def main():
                                     perform_everything_on_device=True, device=torch.device('cuda'),
                                     allow_tqdm=False)
     predictor.initialize_from_trained_model_folder(model_dir, use_folds=(a.fold,), checkpoint_name=a.checkpoint)
-    tag = (f'_check{a.limit}' if a.limit else '') + ('_whole' if a.locate == 'none' else '')
+    tag = ((f'_check{a.limit}' if a.limit else '') + ('_whole' if a.locate == 'none' else '')
+           + ('_located' if a.locate == 'ref' and a.locate_root else ''))
     pred_dir = pred_dir + tag
     inputs, boxes = [], {}
     if a.locate == 'ref':
@@ -77,11 +81,17 @@ def main():
         for c in cases:
             ct = nib.load(os.path.join(raw, 'imagesTs', f'{c}_0000.nii.gz'))
             key = np.zeros(ct.shape[:3], bool)
+            src = a.locate_root or a.ref
             for n in t['key']:
-                m, _ = benchmark.load_mask(a.ref, c, n, ct.shape[:3])
+                m, _ = benchmark.load_mask(src, c, n, ct.shape[:3])
                 key |= m
+            if not key.any() and a.task == 'cardiac':     # an engine with one 'heart' outline
+                key, _ = benchmark.load_mask(src, c, 'heart', ct.shape[:3])
             zooms = [float(z) for z in ct.header.get_zooms()[:3]]
-            boxes[c] = prep.heart_box(key, ct.affine, zooms, t['margin_mm'], t['superior_mm'])
+            if key.any():
+                boxes[c] = prep.heart_box(key, ct.affine, zooms, t['margin_mm'], t['superior_mm'])
+            else:                                          # nothing found: predict the whole scan
+                boxes[c] = tuple(slice(0, s) for s in ct.shape[:3])
             p = os.path.join(crop_dir, f'{c}_0000.nii.gz')
             if not os.path.exists(p):
                 nib.save(ct.slicer[boxes[c]], p)
@@ -109,7 +119,9 @@ def main():
     structures = list(labels) + (['heart'] if 'heart_myocardium' in labels else [])
     res = benchmark.score_engine(split, a.ref, cases, structures,
                                  engine=f'MEDSYS {a.dataset} fold {a.fold} ({a.checkpoint})'
-                                        + (', region given' if a.locate == 'ref' else ', whole scan'))
+                                        + (', whole scan' if a.locate == 'none' else
+                                           ', region found by TotalSegmentator' if a.locate_root else
+                                           ', region given'))
     stem = 'benchmark' + tag
     with open(os.path.join(model_dir, f'{stem}.json'), 'w', encoding='utf-8') as fh:
         json.dump(res, fh, indent=1)
