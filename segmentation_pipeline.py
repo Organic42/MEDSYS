@@ -486,6 +486,22 @@ def run_heart_chambers(nifti, seg_dir):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def run_own_cardiac(nifti, seg_dir):
+    """The team's own cardiac model (cardiac_model.py): heart muscle, four chambers and
+    pulmonary artery inside the box TotalSegmentator's heart gives. True when it added them."""
+    print("  Heart chambers (MEDSYS cardiac model)...", flush=True)
+    try:
+        names = gpu_worker.run_cardiac(nifti, seg_dir)
+        if names is None:
+            import cardiac_model
+            names = cardiac_model.predict(nifti, seg_dir)
+        print(f"  {len(names)} heart structures added" if names else "  no heart found in this scan", flush=True)
+        return len(names) >= 5
+    except Exception as e:  # noqa: BLE001  (fall back to the next heart model, or the single heart)
+        print(f"  MEDSYS cardiac model skipped: {e}", flush=True)
+        return False
+
+
 def run_totalseg(input_dir, outdir, modality='CT', fast=True):
     """Deep-learning whole-body segmentation via TotalSegmentator (nnU-Net).
     Produces one labeled mask per anatomical structure + a mesh for each."""
@@ -516,10 +532,17 @@ def run_totalseg(input_dir, outdir, modality='CT', fast=True):
         totalsegmentator(nifti, seg_dir, fast=fast, ml=False, device=ts_device,
                          task=task, quiet=True)
     sw.lap('segmentation')
-    chambers = False
-    if modality == 'CT' and heart_chambers_available():
-        chambers = run_heart_chambers(nifti, seg_dir)
-        sw.lap('heart chambers')
+    chambers, heart_model = False, None
+    if modality == 'CT':
+        import cardiac_model
+        if cardiac_model.available():
+            chambers = run_own_cardiac(nifti, seg_dir)
+            heart_model = cardiac_model.NAME if chambers else None
+        if not chambers and heart_chambers_available():
+            chambers = run_heart_chambers(nifti, seg_dir)
+            heart_model = 'TotalSegmentator heartchambers_highres' if chambers else None
+        if cardiac_model.available() or heart_chambers_available():
+            sw.lap('heart chambers')
 
     # 3. Mesh every non-empty structure
     print("[3/4] Meshing structures...")
@@ -550,7 +573,7 @@ def run_totalseg(input_dir, outdir, modality='CT', fast=True):
                       f'TotalSegmentator — {len(structures)} structures')
     report = {'modality': modality, 'engine': 'TotalSegmentator',
               'device': dev_name, 'fast_mode': fast, 'finish': FINISH, 'gpu_worker': on_worker,
-              'heart_chambers': chambers, 'num_structures': len(structures),
+              'heart_chambers': chambers, 'heart_model': heart_model, 'num_structures': len(structures),
               'runtime_sec': round(sw.total(), 1),
               'structures': structures}
     with open(os.path.join(outdir, 'report.json'), 'w') as f:

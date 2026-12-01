@@ -1008,7 +1008,7 @@ async function cardioLoad(ds, token){
   const hasChambers = (c.chambers || []).some(ch => ch.name.startsWith('heart_'));
   $('cardiac').innerHTML = `<table class="cardio" style="width:100%">${rows.join('')}</table>`
     + (marks.length ? '<div class="togrow" style="margin-top:10px"><span>Mark widest points on the model</span><label class="switch"><input type="checkbox" id="aortaMarks" aria-label="Mark widest aorta points"><i></i></label></div>' : '')
-    + (hasChambers ? '' : '<p class="muted" style="font-size:12px;margin-top:8px">Chamber volumes need the heart-chamber model (TotalSegmentator licence).</p>')
+    + (hasChambers ? '' : '<p class="muted" style="font-size:12px;margin-top:8px">Chamber volumes appear when a heart-chamber model has run on this scan (the MEDSYS cardiac model, or TotalSegmentator's licensed one).</p>')
     + `<p class="muted" style="font-size:12px;margin-top:8px">Width: largest distance across a cut at right angles to the vessel's centreline, where each part is widest. ${esc(c.note || '')}</p>`;
   $('cardiacCard').style.display = '';
   const t = $('aortaMarks');

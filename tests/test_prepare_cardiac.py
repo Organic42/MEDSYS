@@ -48,6 +48,7 @@ def test_builds_an_nnunet_dataset_and_keeps_the_test_split_out(tmp_path):
 
 
 def test_heart_box_adds_margins_and_more_toward_the_head():
+    pytest.importorskip('nibabel')                 # heart_box reads the axis codes with nibabel
     import importlib.util
     spec = importlib.util.spec_from_file_location('prep', SCRIPT)
     prep = importlib.util.module_from_spec(spec)

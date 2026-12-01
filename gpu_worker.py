@@ -65,6 +65,19 @@ def run_totalseg(nifti, seg_dir, fast=True, task='total'):
     return True
 
 
+def run_cardiac(nifti, seg_dir):
+    """The MEDSYS cardiac model on the warm worker: the list of structures it wrote,
+    or None when the caller should run it in-process (no worker, or the worker failed)."""
+    reply = _request({'op': 'cardiac', 'input': os.path.abspath(nifti), 'output': os.path.abspath(seg_dir)})
+    if reply is None:
+        return None
+    if not reply.get('ok'):
+        print(f"  GPU worker failed ({reply.get('error')}); running in this process", flush=True)
+        return None
+    print(f"  Ran on the persistent GPU worker in {reply['seconds']:.1f} s", flush=True)
+    return reply['structures']
+
+
 def medsam_refine(norm, bet_mask, checkpoint):
     """MedSAM refinement on the warm worker; None means run it in-process."""
     import tempfile
@@ -240,6 +253,7 @@ def serve():
         return
     loaded_networks = install_fast_path()
     sam_models = {}
+    cardiac = {}
 
     parent = int(os.environ.get(PARENT_ENV, '0'))
     if parent:
@@ -254,6 +268,11 @@ def serve():
             totalsegmentator(msg['input'], msg['output'], fast=msg['fast'], ml=False, device='gpu',
                              task=msg['task'], quiet=True)
             return {}
+        if op == 'cardiac':
+            import cardiac_model
+            if 'predictor' not in cardiac:
+                cardiac['predictor'] = cardiac_model.load_predictor()
+            return {'structures': cardiac_model.predict(msg['input'], msg['output'], cardiac['predictor'])}
         if op == 'medsam':
             import numpy as np
 
