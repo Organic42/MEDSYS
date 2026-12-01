@@ -14,10 +14,11 @@ license: mit
 
 # MEDSYS
 
-**Risk-aware reconstruction of 3D anatomy from medical scans**
+**From a hospital CT or MRI scan to measured, interactive 3D anatomy, offline, in about 21 seconds**
 
-An open platform that turns DICOM studies into per-structure 3D models, and a research project
-that measures how far those models can be trusted.
+MEDSYS segments every organ, bone and vessel, builds a 3D model of each, measures what a surgeon
+needs and lets a clinician check and correct the result. It runs on one hospital PC, so scans never
+leave the building. Behind it is a research project that measures how far those models can be trusted.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](#requirements)
@@ -25,7 +26,7 @@ that measures how far those models can be trusted.
 [![Paper](https://img.shields.io/badge/paper-v1.0--paper-orange.svg)](https://github.com/Organic42/MEDSYS/releases/tag/v1.0-paper)
 [![Status: research prototype](https://img.shields.io/badge/status-research%20prototype-lightgrey.svg)](#status)
 
-[Product](#the-product) · [Results](#research-results) · [Validation](#validation) · [Paper](#paper) · [Reproduce](#reproducing-the-results) · [Run it](#running-medsys) · [Roadmap](#roadmap) · [Cite](#citation)
+[Product](#the-product) · [Own AI model](#our-own-ai-models) · [Results](#research-results) · [Validation](#validation) · [Paper](#paper) · [Reproduce](#reproducing-the-results) · [Run it](#running-medsys) · [Roadmap](#roadmap) · [Cite](#citation)
 
 <br>
 
@@ -44,6 +45,8 @@ that measures how far those models can be trusted.
 
 | | |
 |---|---|
+| **0.93–0.96** | Dice of our own cardiac model on the four heart chambers, on 49 CT scans it never saw (whole heart 0.970) |
+| **2.1 s** | per scan for that model once the heart is located, against 24 s for TotalSegmentator's fast mode |
 | **57,944** | meshes scored against exact or expert reference surfaces |
 | **82** | expert-labelled CT scans (41 spleen, 41 pancreas held out), each resampled to 4 acquisition resolutions |
 | **0.177 mm** | surface error added per mm of lost sampling (95% CI 0.171–0.184); predicts the held-out pancreas within 0.030 mm |
@@ -52,7 +55,7 @@ that measures how far those models can be trusted.
 | **590** | of the app's own meshes used to check its per-mesh accuracy estimate |
 | **54 / 710** | unseen AMOS scans and meshes used to check the estimate on data from other centres |
 | **67.5 s → 21 s** | a whole chest CT job, scan to 79 meshes, with the persistent GPU worker and parallel meshing |
-| **123** | automated tests |
+| **150** | automated tests |
 
 ## The product
 
@@ -66,7 +69,7 @@ Upload a zipped DICOM study in the browser. MEDSYS detects the modality, segment
 | | |
 |---|---|
 | **Modalities** | CT, MRI (brain) and PET, routed automatically from DICOM metadata |
-| **Engines** | A fast classical engine (intensity thresholds, BET, Gaussian mixture) and TotalSegmentator (nnU-Net) for 100+ labelled structures, with MedSAM refinement for MRI |
+| **Engines** | A fast classical engine (intensity thresholds, BET, Gaussian mixture) and TotalSegmentator (nnU-Net) for 100+ labelled structures, with MedSAM refinement for MRI; our own nnU-Net cardiac model is trained and benchmarked ([below](#our-own-ai-models)) and is being integrated |
 | **Workbench** | Dataset, structures and pipeline on the left; a 3D stage with surface, wireframe and X-ray modes in the centre; mesh checks, the accuracy estimate and reference metrics on the right |
 | **Measured, not guessed** | Mesh checks show real structural data (on the CT above: 46 of 79 meshes closed, 43 of 79 in one piece, 58 of 79 manifold, 817,158 triangles). The accuracy estimate gives every mesh the error its voxel spacing alone imposes, measures how far smoothing and simplification moved it, and shows the engine's error against expert labels where the study measured it (TotalSegmentator on spleen and pancreas), saying "not validated" everywhere else. Each line says what it rests on: *measured on this model*, *estimated for this scan*, or *study benchmark* from other scans, so a benchmark is never read as this patient's error. Each line was checked against the true error of 590 of the app's own meshes ([validation report](docs/validation/validation-report.pdf)) and on 710 meshes from unseen AMOS scans |
 | **Speed** | A persistent GPU worker keeps TotalSegmentator and MedSAM loaded between jobs (5.3 s instead of 28.7 s of segmentation per CT scan), and structures are meshed in parallel processes (10.7 s instead of 57.3 s for 79 meshes): about 21 s for a whole chest CT job |
@@ -87,9 +90,9 @@ Upload a zipped DICOM study in the browser. MEDSYS detects the modality, segment
 | **Smooth finish** | An optional presentation finish interpolates thick slices instead of stepping between them (a cropped, upsampled field before marching cubes), then caps each structure at 8,000 triangles. On the chest CT above the median shift from the segmentation surface was 0.25 mm, no worse than the standard finish (0.30–0.32 mm on the 5 mm sample), and the accuracy card still reports it for every model |
 | **Full detail** | TotalSegmentator at 1.5 mm can be chosen at upload, next to the fast 3 mm mode |
 | **CT slice view** | The original scan at any level inside the 3D view, with each model's outline drawn in its colour where it crosses the slice, so the fit can be checked against the image |
-| **Cardiac measurements** | The aorta's largest width in its ascending part, arch and descending part, measured across a cut at right angles to its centreline, plus the heart's volume; on the case above 42.2, 37.8 and 34.2 mm and 740 ml. Chamber volumes are added when the TotalSegmentator heart-chamber model (free academic licence) is installed. Research figures, not for diagnosis |
+| **Cardiac measurements** | The aorta's largest width in its ascending part, arch and descending part, measured across a cut at right angles to its centreline, plus the heart's volume; on the case above 42.2, 37.8 and 34.2 mm and 740 ml. Chamber volumes come from a heart-chamber model: TotalSegmentator's (licensed separately) today, and our own cardiac model once it is integrated. Research figures, not for diagnosis |
 | **Views** | One-click front, back, side, top and LAO/RAO 30° views, set from the scan's own orientation so the patient's left is always on the correct side; structure names on hover |
-| **Review & correct** | A radiologist checks the AI's outlines on axial, coronal and sagittal CT slices and corrects them with a brush measured in millimetres, fill holes and remove island; saving rebuilds only the changed 3D models, keeps the AI's original outline and logs every edit |
+| **Review & correct** | A radiologist checks the AI's outlines on axial, coronal and sagittal CT slices and corrects them with a brush measured in millimetres, fill holes and remove island; saving rebuilds only the changed 3D models, keeps the AI's original outline and logs every edit. An **AI fix** tool (MONAI VISTA3D) redraws a structure around the clinician's clicks, with changes kept within a reach set in millimetres |
 | **Viewer** | Smooth shading, studio lighting and anatomical colours; light copies of each model (at most 2,000 triangles) for wireframe and X-ray; rendering only when the view changes; automatic light models in browsers without graphics acceleration |
 
 <img src="docs/images/ct-slice-overlay.jpg" alt="CT slice through the chest at heart level inside the 3D view, with coloured outlines of the reconstructed structures" width="60%">
@@ -99,6 +102,70 @@ Upload a zipped DICOM study in the browser. MEDSYS detects the modality, segment
 <img src="docs/images/accuracy-colour-map.jpg" alt="Heart and great vessels in the LAO view, coloured by surface accuracy: almost entirely green, within 0.5 mm of the AI outline, with a few amber specks near 1 mm" width="60%">
 
 <sub>The accuracy colour map on the heart and great vessels (LAO view): each point of the surface is coloured by its distance from the AI outline, green within 0.5 mm, amber about 1 mm, red 1.5 mm or more.</sub>
+
+## Our own AI models
+
+MEDSYS's first in-house segmentation models, trained in November 2026 on one RTX 5080 with
+nnU-Net v2 and our own training schedule: training sets cropped to the target organ, milestone
+checkpoints, early stopping and a time limit ([`research/medsys_train.py`](research/medsys_train.py)).
+
+**Data.** The public TotalSegmentator dataset v1 (Wasserthal et al., 2023; 1,204 CT scans;
+CC BY 4.0). Its own test split was locked away: no test scan was used for training or for choosing
+the model.
+
+**Cardiac model:** heart muscle, the four chambers, aorta and pulmonary artery. 789 training scans,
+150 epochs, 2.4 hours. Scored on the 49 locked test scans that contain the heart, with the heart
+located by TotalSegmentator first and nothing given by hand:
+
+| Structure | MEDSYS cardiac | TotalSegmentator, fast 3 mm (app default) | TotalSegmentator, full 1.5 mm |
+|---|---|---|---|
+| Left ventricle | **0.955** | — | — |
+| Right ventricle | **0.948** | — | — |
+| Right atrium | **0.936** | — | — |
+| Left atrium | **0.931** | — | — |
+| Heart muscle | **0.925** | — | — |
+| Pulmonary artery | **0.853** | — | — |
+| Whole heart | **0.970** | 0.892 | 0.899 |
+| Aorta | 0.816 | 0.918 | **0.963** |
+| Seconds per scan (RTX 5080) | **2.1** after locating | 24.2 | 78.4 |
+
+<sub>Dice: overlap with the reference outline, 1.0 = identical. "—": not produced by that model;
+TotalSegmentator's chambers need its separately licensed heart-chamber task, which was not scored.
+Surface distances (NSD, HD95), volume error and 95% bootstrap intervals are in the
+[full report](docs/validation/cardiac_vs_totalseg.md).</sub>
+
+Read with care:
+- **Aorta.** The model sees a box around the heart, while the reference aorta runs on into the
+  abdomen, so its aorta score is low by design. In the app, TotalSegmentator keeps the aorta.
+- **Whole heart.** Part of the gap is a definition difference: the reference heart is the chambers
+  plus the muscle, which is what our model learned; TotalSegmentator v2 draws its own boundary.
+- **References.** The reference outlines were made with model help and corrected by people.
+  TotalSegmentator v2 was trained on a larger set that includes these scans; whether it kept this
+  test split out was not checked.
+- These are research results, not clinical accuracy.
+
+**Brain and spine model (work in progress):** brain, vertebrae C1–L5 and sacrum, 1,115 training
+scans. Training stopped at 100 epochs on its time limit while still improving (validation Dice
+0.39, 0.70 and 0.83 at epochs 50, 75 and 100). On 65 locked test scans: lumbar vertebrae and
+sacrum 0.72–0.88, thoracic 0.68–0.87, cervical 0.52–0.82 and brain 0.67, with most errors from
+neighbouring vertebrae being confused. Longer training is next.
+
+**Weights** are not stored in this repository. Researchers can request them by opening a GitHub
+issue.
+
+<details>
+<summary><b>Reproducing the models</b></summary>
+
+Download the dataset (Zenodo record 6802614, 28.4 GB) to `data/totalseg_v1/`, then:
+
+```bash
+python -P research/train_cardiac.py           # unzip, build the training set, plan for 10 GB of GPU memory, train
+python -P research/predict_eval.py --dataset Dataset501_MedsysCardiac --ref <dataset folder>
+python -u -P research/compare_totalseg.py     # the comparison with TotalSegmentator above
+python -u -P research/overnight.py            # the brain and spine model, end to end
+```
+
+</details>
 
 ## Research question
 
@@ -296,7 +363,7 @@ python -m research.card_external                         # test 4, on the cached
 python docs/validation/make_report.py --pdf              # validation report from the saved runs
 
 # Tests
-pytest                                                   # 123 tests
+pytest                                                   # 150 tests
 ```
 
 Full commands, software versions and a map from each paper item to its source:
@@ -394,14 +461,16 @@ MEDSYS/
 ├── gpu_worker.py, medsam.py   # Persistent GPU worker; MedSAM loading and refinement
 ├── publicdemo.py              # Public demo mode: per-visitor data, retention, limits
 ├── validate.py                # Reference comparison: Dice, IoU, HD95, ASSD
-├── research/                  # Tier 1 and Tier 2 experiments, validation tests, paper statistics
+├── cardiac.py, benchmark.py   # Cardiac measurements; segmentation benchmark (Dice, NSD, HD95)
+├── review.py, vista_fix.py    # Review & correct; VISTA3D click-to-fix
+├── research/                  # Experiments, validation tests, paper statistics, own-model training and benchmarks
 │   └── results/               # Per-mesh results behind the paper and the validation (compressed)
 ├── docs/
 │   ├── paper/                 # The paper, supplement and response to review
 │   ├── validation/            # Validation report, figures, printed-phantom protocol
 │   ├── tier2-report/          # Detailed Tier 2 report
 │   └── images/                # README screenshots and figures
-├── tests/                     # 123 tests: pipeline, accuracy estimate, GPU worker, public demo, phantoms, Tier 2
+├── tests/                     # 150 tests: pipeline, accuracy estimate, GPU worker, public demo, phantoms, Tier 2
 ├── samples/                   # Public de-identified chest CT used by the demo
 ├── deploy/                    # Hugging Face Space publisher
 ├── app.py, tasks.py, worker.py, jobstore.py, config.py   # Web service and job handling
@@ -438,21 +507,30 @@ MEDSYS/
 - [ ] Physical phantom in a real CT scanner (kit, protocol and analysis ready; the analysis reads a scanner's USB export)
 - [x] Parallel meshing across CPU cores (`mesh_structures`: 57 s to 11 s for 79 CT structures)
 - [x] Every accuracy line labelled by its basis: measured, estimated or study benchmark
-- [ ] First clinician review of the workbench (neurosurgery), scheduled for November 2026
+- [x] Review & correct with an AI fix (MONAI VISTA3D)
+- [x] Own cardiac segmentation model, benchmarked against TotalSegmentator on 49 locked test scans
+- [ ] Own cardiac model inside the app (TotalSegmentator keeps the aorta)
+- [ ] Brain and spine model: longer training
+- [ ] Pilot with Somaiya Hospital, Mumbai: first demonstration to clinicians, December 2026
 - [ ] Mesh TotalSegmentator output on its working grid (confirm on CT-ORG first)
 - [ ] Blur specified in millimetres in production
 - [ ] Verified de-identification and opaque dataset identifiers
 - [ ] DICOM-SEG export and a provenance record on every output
 
+**Vision.** A patient-specific digital twin built from each scan, which surgeons can explore and
+rehearse on in virtual reality before an operation. The measured 3D models MEDSYS builds today are
+its first layer.
+
 ## Status
 
-A working research prototype. The platform runs end to end and its 123 tests pass. RQ1 has results
+A working research prototype. The platform runs end to end and its 150 tests pass. RQ1 has results
 on phantoms and on two organs (spleen, and the pancreas held out; 41 scans each) with both
 TotalSegmentator modes. Validation tests check what the app itself delivers: its accuracy
 estimate against the true error of 590 of its meshes, the repeatability of the same scan across
 184 runs, and the estimate frozen as shipped on 710 meshes from 54 unseen AMOS scans, after a
 pilot on AMOS and CT-ORG ([report](docs/validation/validation-report.pdf)). A printed-phantom
-test is ready and waits for scanner time.
+test is ready and waits for scanner time. Our own cardiac model is trained and benchmarked
+but not yet wired into the app; the brain and spine model is still in training.
 
 **Limitations.** Real-anatomy results cover two organs from one public dataset and one engine. On
 external data the resolution limit and watertight flag hold, but the engine figure's range is too
