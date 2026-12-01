@@ -362,9 +362,11 @@
             <select id="engine">
               <option value="heuristic">Classical (fast)</option>
               <option value="totalseg" id="engineTotalseg">TotalSegmentator</option>
+              <option value="medsys" id="engineMedsys">MEDSYS</option>
             </select></label>
           <p id="engineNote" class="note" style="display:none;margin-top:6px">TotalSegmentator isn't installed on this deployment.</p>
-          <label class="field">Detail (TotalSegmentator)
+          <p id="engineMedsysNote" class="note" style="display:none;margin-top:6px">MEDSYS: TotalSegmentator outlines the body and the team's own model outlines the heart's four chambers and muscle (CT).</p>
+          <label class="field">Detail (AI engines)
             <select id="detail">
               <option value="fast">Fast (3 mm)</option>
               <option value="full">Full (1.5 mm, slower)</option>
@@ -1646,6 +1648,8 @@ $('structSearch').oninput = e => {
 };
 
 // ---------- left: dataset card ----------
+// MEDSYS engine: TotalSegmentator plus the team's own heart model (older jobs record only heart_model)
+const isMedsys = r => r.pipeline === 'MEDSYS' || r.heart_model === 'MEDSYS cardiac model';
 function buildDatasetCard(ds){
   const r = ds.report || {};
   const mod = {CT:'CT', MR:'MRI', PT:'PET'}[r.modality] || r.modality;
@@ -1653,7 +1657,7 @@ function buildDatasetCard(ds){
   if (mod) meta.push(mod);
   if (r.num_slices) meta.push(`${r.num_slices} slices`);
   if (Array.isArray(r.voxel_spacing_mm)) meta.push(r.voxel_spacing_mm.map(v => +(+v).toFixed(2)).join(' × ') + ' mm');
-  if (r.engine) meta.push(r.engine + (r.fast_mode ? ' · 3 mm' : ''));
+  if (r.engine) meta.push((isMedsys(r) ? 'MEDSYS' : r.engine) + (r.fast_mode ? ' · 3 mm' : ''));
   $('dsMeta').innerHTML = meta.map(m => `<span>${esc(m)}</span>`).join('');
   const ok = ds.meshes.length > 0;
   $('dsOk').style.display = 'flex'; $('dsOk').classList.toggle('warn', !ok);
@@ -1793,7 +1797,8 @@ function selectDataset(name){
   history.replaceState(null, '', '#' + encodeURIComponent(ds.name));
   const r = ds.report || {};
   $('stageTitle').textContent = ds.name;
-  $('stageSub').textContent = r.engine ? `${r.engine}${r.fast_mode ? ' · fast' : ''}` : '';
+  $('stageSub').textContent = r.engine ? `${isMedsys(r) ? 'MEDSYS' : r.engine}${r.fast_mode ? ' · fast' : ''}` : '';
+  $('stageSub').title = isMedsys(r) ? 'MEDSYS engine: TotalSegmentator for the body, the team’s own model for the heart' : '';
   showView('3d');
   $('tabReview').hidden = !ds.review;
   RV.ds = null; RV.meta = null;
@@ -1878,11 +1883,14 @@ function renderEstimate(){
   const key = {'':'MR','MR':'MR','CT':'CT','PT':'PT'}[mod] || 'MR';
   const autoNote = mod === '' ? '<div class="note">Modality is auto-detected; showing the MRI figures.</div>' : '';
   let est, notes = '';
-  if ($('engine').value === 'totalseg'){
+  const eng = $('engine').value;
+  $('engineMedsysNote').style.display = eng === 'medsys' ? 'block' : 'none';
+  if (eng === 'totalseg' || eng === 'medsys'){
     const tkey = key === 'CT' ? 'CT' : 'MR';   // PET runs through the MR model
     est = estimateTable(TS_STEPS[tkey], gi);
     if (tkey === 'MR' && gpu) notes += '<div class="note">Fast mode is no quicker on the GPU than the CPU (24 s): CUDA start-up outweighs the small model.</div>';
     if (tkey === 'CT' && gpu) notes += '<div class="note">With the persistent GPU worker warm; the first scan after start-up takes a few seconds longer.</div>';
+    if (eng === 'medsys' && tkey === 'CT') notes += '<div class="note">Plus about 4 s for the MEDSYS heart model.</div>';
     notes += '<div class="note">Measured on one scan on this machine; larger scans take longer.</div>';
   } else {
     const rows = STEPS[key];
@@ -1992,6 +2000,7 @@ async function initCapabilities(){
   try{
     const c = await (await fetch('/api/capabilities')).json();
     if (!c.totalseg){ $('engineTotalseg').disabled = true; $('engineNote').style.display = 'block'; }
+    if (!c.medsys){ $('engineMedsys').disabled = true; $('engineMedsys').textContent = 'MEDSYS (not installed)'; }
     if (c.public_demo){
       $('demobar').innerHTML = '<strong>Public demo.</strong> Please upload only anonymised or public scans, never one that '
         + `identifies a patient. Your scans are visible only to you and are deleted after ${c.retention_minutes} minutes `

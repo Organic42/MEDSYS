@@ -33,8 +33,8 @@ def run_segmentation(job_id, input_dir, name, modality=None,
         cmd += ['--modality', modality]
     if no_medsam:
         cmd += ['--no-medsam']
-    if engine == 'totalseg':
-        cmd += ['--engine', 'totalseg']
+    if engine in ('totalseg', 'medsys'):
+        cmd += ['--engine', engine]
         if full_detail:
             cmd += ['--no-fast']
     if finish == 'smooth':

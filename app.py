@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import accuracy
+import cardiac_model
 import config
 import gpu_worker
 import jobstore
@@ -176,6 +177,8 @@ def capabilities():
     TotalSegmentator/torch, and MedSAM needs a checkpoint that isn't shipped)."""
     return {
         'totalseg': _has_module('totalsegmentator') and _has_module('torch'),
+        'medsys': (_has_module('totalsegmentator') and _has_module('nnunetv2')
+                   and cardiac_model.available()),
         'medsam': _has_module('torch') and os.path.exists(
             os.path.join(config.PROJECT_DIR, 'medsam_vit_b.pth')),
         'queue': 'redis' if config.REDIS_URL else 'in-process',

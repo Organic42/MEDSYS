@@ -502,10 +502,13 @@ def run_own_cardiac(nifti, seg_dir):
         return False
 
 
-def run_totalseg(input_dir, outdir, modality='CT', fast=True):
+def run_totalseg(input_dir, outdir, modality='CT', fast=True, own_models=False):
     """Deep-learning whole-body segmentation via TotalSegmentator (nnU-Net).
-    Produces one labeled mask per anatomical structure + a mesh for each."""
-    print("\n[TOTALSEGMENTATOR ENGINE]")
+    Produces one labeled mask per anatomical structure + a mesh for each.
+
+    own_models=True is the MEDSYS engine: TotalSegmentator outlines the body and the
+    team's own models replace it where they are better (today the heart, on CT)."""
+    print("\n[MEDSYS ENGINE: TotalSegmentator + MEDSYS models]" if own_models else "\n[TOTALSEGMENTATOR ENGINE]")
     sw = Stopwatch()
     dev, dev_name = get_device()
     ts_device = 'gpu' if dev == 'cuda' else 'cpu'
@@ -535,13 +538,15 @@ def run_totalseg(input_dir, outdir, modality='CT', fast=True):
     chambers, heart_model = False, None
     if modality == 'CT':
         import cardiac_model
-        if cardiac_model.available():
+        if own_models and not cardiac_model.available():
+            print("  MEDSYS cardiac model not installed; using TotalSegmentator's heart", flush=True)
+        if own_models and cardiac_model.available():
             chambers = run_own_cardiac(nifti, seg_dir)
             heart_model = cardiac_model.NAME if chambers else None
         if not chambers and heart_chambers_available():
             chambers = run_heart_chambers(nifti, seg_dir)
             heart_model = 'TotalSegmentator heartchambers_highres' if chambers else None
-        if cardiac_model.available() or heart_chambers_available():
+        if (own_models and cardiac_model.available()) or heart_chambers_available():
             sw.lap('heart chambers')
 
     # 3. Mesh every non-empty structure
@@ -570,8 +575,9 @@ def run_totalseg(input_dir, outdir, modality='CT', fast=True):
                   for i, name in enumerate(list(structures)[:40])]
     if mesh_specs:
         render_meshes(mesh_specs[:40], outdir, 'step1_anatomy.png',
-                      f'TotalSegmentator — {len(structures)} structures')
+                      f"{'MEDSYS' if own_models else 'TotalSegmentator'} — {len(structures)} structures")
     report = {'modality': modality, 'engine': 'TotalSegmentator',
+              'pipeline': 'MEDSYS' if own_models else 'TotalSegmentator',
               'device': dev_name, 'fast_mode': fast, 'finish': FINISH, 'gpu_worker': on_worker,
               'heart_chambers': chambers, 'heart_model': heart_model, 'num_structures': len(structures),
               'runtime_sec': round(sw.total(), 1),
@@ -1069,8 +1075,9 @@ def main():
     ap.add_argument('--modality', choices=['CT', 'MR', 'PT'], default=None,
                     help="Override auto-detected modality")
     ap.add_argument('--no-medsam', action='store_true', help="Skip MedSAM (brain only)")
-    ap.add_argument('--engine', choices=['heuristic', 'totalseg'], default='heuristic',
-                    help="Segmentation engine: fast heuristic or TotalSegmentator (DL)")
+    ap.add_argument('--engine', choices=['heuristic', 'totalseg', 'medsys'], default='heuristic',
+                    help="Segmentation engine: fast heuristic, TotalSegmentator (DL), or MEDSYS "
+                         "(TotalSegmentator plus the team's own models)")
     ap.add_argument('--no-fast', action='store_true',
                     help="TotalSegmentator full resolution (1.5mm) instead of fast (3mm)")
     ap.add_argument('--finish', choices=['standard', 'smooth'], default='standard',
@@ -1092,11 +1099,11 @@ def main():
     print(f"  Modality: {modality} | Study: {body} | "
           f"Volume: {volume.shape} | Spacing: {tuple(round(s,3) for s in spacing)}")
 
-    if args.engine == 'totalseg':
+    if args.engine in ('totalseg', 'medsys'):
         # Deep-learning whole-body engine (CT or MR). Takes the DICOM dir directly.
         run_totalseg(args.input, outdir,
                      modality='MR' if modality in ('MR', 'PT') else 'CT',
-                     fast=not args.no_fast)
+                     fast=not args.no_fast, own_models=args.engine == 'medsys')
     elif modality == 'CT':
         run_ct_chest(slices, volume, spacing, outdir)
     elif modality in ('PT', 'PET'):
